@@ -1,0 +1,10 @@
+# 抓取中间缓存（可断点续传重新生成，不入仓库）
+data/raw/*.json
+
+# Python 缓存
+__pycache__/
+*.pyc
+
+# 编辑器 / 系统
+.DS_Store
+*.swp
