@@ -88,6 +88,7 @@ python -m unittest discover -s tests -v # 99 项测试
 
 - `output/<case>_report.md`：完整定价报告（八个部分，含参数来源表）
 - `output/<case>_schedule.csv`：逐月现金流明细，可直接导入 Excel 复核
+- [`output/dingyou-2025-3_finance-report.html`](output/dingyou-2025-3_finance-report.html)：课程群 99 号 `finance-report` Skill 的真实调用产物；由现有 Markdown 报告转换，零外链、可离线打开，不重跑模型
 
 ## 三、模型结构
 
