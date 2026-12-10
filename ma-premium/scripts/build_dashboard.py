@@ -45,6 +45,7 @@ def load_events():
             r.get("progress", ""),           # 7 progress
             r.get("market", ""),             # 8 market
             r.get("related_party", ""),      # 9 related
+            r.get("currency", ""),           # 10 currency（回归样本筛选要用）
         ])
     return out
 
@@ -56,14 +57,46 @@ def load_reg():
         return list(csv.DictReader(f))
 
 
+def load_meta():
+    """优先读 regress.py 写出的元数据，保证看板样本数/统计量与回归程序一致。"""
+    path = os.path.join(ROOT, "output", "regression_meta.json")
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    return {}
+
+
+def count_reg_sample(events):
+    """与 regress.py 的 load()+build() 口径一致：人民币、金额>0、年份>=2015、股权比例有效。"""
+    n = 0
+    for e in events:
+        if e[10] != "人民币":
+            continue
+        v = e[5]
+        if v is None or v <= 0:
+            continue
+        if int((e[1] or "0000")[:4] or 0) < 2015:
+            continue
+        try:
+            s = float(e[6]) if e[6] else None
+        except (TypeError, ValueError):
+            s = None
+        if s is None or s <= 0 or s > 100:
+            continue
+        n += 1
+    return n
+
+
 def build():
     events = load_events()
     reg = load_reg()
+    meta = load_meta()
     valid = [e for e in events if e[5] is not None and e[5] > 0]
     years = Counter(e[1][:4] for e in events)
     prog = Counter(e[7] for e in events)
     vals = sorted(e[5] for e in valid)
     q = lambda p: vals[min(len(vals) - 1, int(p * len(vals)))] if vals else 0
+    reg_n = int(meta.get("n") or count_reg_sample(events))
 
     data = {
         "events": events,
@@ -73,7 +106,9 @@ def build():
             "unique": len({e[0] for e in events}),
             "year_min": min(years) if years else "-",
             "year_max": max(years) if years else "-",
-            "regN": len(valid),
+            "regN": reg_n,
+            "r2": meta.get("r2"),
+            "adjR2": meta.get("adj_r2"),
             "median": q(0.5),
             "pmax": vals[-1] if vals else 0,
         },
@@ -85,8 +120,8 @@ def build():
     html = HTML_TEMPLATE.replace("__DATA__", blob)
     with open(OUT, "w", encoding="utf-8") as f:
         f.write(html)
-    print("[dashboard] {} events, {} reg rows -> {}".format(
-        len(events), len(reg), OUT))
+    print("[dashboard] {} events, regression N={} (meta: {}) -> {}".format(
+        len(events), reg_n, "yes" if meta else "fallback", OUT))
 
 
 HTML_TEMPLATE = r"""<!DOCTYPE html>
@@ -218,13 +253,13 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   <div class="panel">
     <h2>与行业第一的 GAP 对照</h2>
     <table class="gap-tbl">
-      <thead><tr><th>环节</th><th>行业第一（Wind/CSMAR + 顶刊）</th><th>本项目（公开事件库）</th><th>GAP</th></tr></thead>
+      <thead><tr><th>环节</th><th>行业第一（方法论配置）</th><th>本项目（公开事件库）</th><th>GAP</th></tr></thead>
       <tbody>
-        <tr><td>事件识别</td><td>全状态、逐笔进度变更，10 万+</td><td id="gEvt">—</td><td class="c-ok">覆盖接近</td></tr>
-        <tr><td>溢价率因变量</td><td>(交易价−净资产)/净资产</td><td>拿不到：公开源无净资产，抽样 40 笔命中 0/40</td><td class="c-gap">核心阻断</td></tr>
+        <tr><td>事件识别</td><td>付费库全量口径未取得授权，无法核对</td><td id="gEvt">—</td><td>覆盖差无法量化</td></tr>
+        <tr><td>溢价率因变量</td><td>(交易价−净资产)/净资产</td><td>拿不到：公开源无净资产，抽样 40 笔命中 0/40（小样本取证）</td><td class="c-gap">核心阻断</td></tr>
         <tr><td>评估方法 / 买方 / 标的财务</td><td>评估法、ROA、现金流、成长性…</td><td>无结构化字段</td><td class="c-gap">维度差</td></tr>
         <tr><td>交易条款</td><td>业绩承诺、股份/现金比例、对赌</td><td>仅支付方式文本（抽样明细）</td><td class="c-gap">部分可得</td></tr>
-        <tr><td>驱动因素回归</td><td>溢价率 ~ 关联/支付/成长 + 固定效应</td><td>交易规模 ~ 关联/完成/板块/股权比例 + 年份 FE</td><td class="c-gap">因变量不同</td></tr>
+        <tr><td>驱动因素回归</td><td>溢价率 ~ 关联/支付/成长 + 固定效应</td><td>交易规模 ~ log(股权比例)/完成/板块 + 年份 FE；关联与支付方式因覆盖率不足未入模</td><td class="c-gap">因变量不同</td></tr>
         <tr><td>可回溯性</td><td>清洗后字段，通常无直链</td><td>每条带 source_url，可回东财原始页核对</td><td class="c-ok">本项目优势</td></tr>
       </tbody>
     </table>
@@ -248,7 +283,8 @@ const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&l
     ['年份范围',s.year_min+'–'+s.year_max,'首次公告日'],
     ['金额中位数',fmt(s.median),'万元'],
     ['金额最大值',fmt(s.pmax),'万元'],
-    ['回归样本',fmt(s.regN),'含股权比例'],
+    ['回归样本',fmt(s.regN),'同 regress.py 口径'],
+    ['R²',s.r2==null?'—':Number(s.r2).toFixed(4),'当前回归设定'],
   ];
   $('#cards').innerHTML=cards.map(c=>`<div class="card"><div class="k">${c[0]}</div><div class="v">${c[1]} <small>${c[2]}</small></div></div>`).join('');
   $('#gEvt').textContent=fmt(s.total)+' 条，2015–2025';
@@ -261,7 +297,7 @@ function fill(id, items){
   uniq.forEach(x=>{const o=document.createElement('option');o.value=x;o.textContent=x;el.appendChild(o)});
 }
 // 数组索引：0 id / 1 date / 2 code / 3 acq / 4 tgt / 5 value /
-//           6 stake / 7 progress / 8 market / 9 related
+//           6 stake / 7 progress / 8 market / 9 related / 10 currency
 const urlOf = e => `https://data.eastmoney.com/bgcz/stock/${e[2]}-${e[0]}.html`;
 fill('#fYear', D.events.map(e=>e[1].slice(0,4)));
 fill('#fMarket', D.events.map(e=>e[8]));

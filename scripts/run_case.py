@@ -40,6 +40,26 @@ def pct(x, nd=2):
     return "—" if x is None else f"{x * 100:.{nd}f}%"
 
 
+def thickness_gap_sentence(min_sub, share):
+    """按「实际厚度 − 反解下限」的正负自动选择结论文案。
+
+    数字会随口径修正而变化，文案如果写死就会在反超后变成事实错误，
+    因此把方向判断集中到这里，并用 tests/test_report_consistency.py 钉死。
+    """
+    if min_sub is None:
+        return ""
+    gap_pp = (share - min_sub) * 100
+    if gap_pp >= 0:
+        return ("反解下限 {} 与实际厚度 {} 的差额为 +{:.1f} 个百分点，"
+                "说明市场厚度比「不违约下限」更保守，多出的部分用于抵御模型误差与参数漂移。").format(
+                    pct(min_sub), pct(share, 1), gap_pp)
+    return ("反解下限 {} 高于实际厚度 {}，差额为 {:.1f} 个百分点。"
+            "**实际厚度低于不违约下限，说明结构不足以只靠次级厚度覆盖极端损失，"
+            "超额利差是第二道防线**：模型中超额利差先吸收损失，因此同一次运行里次级实际损失仍可为 0%。"
+            "这是量化出的核心 GAP，不能解读为「市场更保守」。").format(
+                pct(min_sub), pct(share, 1), gap_pp)
+
+
 def run_scenario(pool, tranches, structure, sc, vintage=None, terms=None,
                  stop_revolving=True):
     """跑一个情景，返回 (月度明细, 瀑布结果, 各档指标)。
@@ -841,9 +861,7 @@ def build_report(case, pool, tranches, results, summaries, min_sub, counterfactu
                  "评级机构要的不是刚好不违约，是在模型误差、参数漂移、资产置换质量下降之后仍然不违约——"
                  "这段缓冲在披露文件里看不到，也正好是本模型反解不出来的那部分。这就是核心 GAP。")
     elif min_sub:
-        L.append("\n反解下限 {} 与实际厚度 {} 的差额为 {} 个百分点，说明市场厚度比「不违约下限」更保守，"
-                 "多出的部分用于抵御模型误差与参数漂移。".format(
-                     pct(min_sub), pct(sub.share, 1), f"{(sub.share - min_sub) * 100:.1f}"))
+        L.append("\n" + thickness_gap_sentence(min_sub, sub.share))
 
     L.append("\n## 七、触发机制\n")
     pm = case["structure"].get("pay_mode")

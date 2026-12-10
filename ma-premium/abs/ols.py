@@ -75,11 +75,14 @@ class OLSResult:
 
     def summary(self, digits=4):
         f = "{{:{}.{}f}}".format(8, digits)
+        # 集群稳健没有实现联合 F 检验，显示 N/A 而不是 0.00——后者会被误读成真实统计量。
+        # R^2 用 ASCII，避免中文 Windows 控制台 GBK 编码下打印 ² 抛 UnicodeEncodeError。
+        f_txt = "N/A" if self.fstat is None else "{:.2f}".format(self.fstat)
         lines = [
             "OLS 回归结果（{} 标准误）".format(self.label),
             "=" * 72,
-            "N = {}    k = {}    R² = {:.4f}    调整 R² = {:.4f}    F = {:.2f}".format(
-                self.n, self.k, self.r2, self.adj_r2, self.fstat),
+            "N = {}    k = {}    R^2 = {:.4f}    adj R^2 = {:.4f}    F = {}".format(
+                self.n, self.k, self.r2, self.adj_r2, f_txt),
             "-" * 72,
             "{:<24s} {:>12s} {:>12s} {:>10s} {:>10s}".format(
                 "变量", "系数", "稳健SE", "t", "p"),
@@ -195,5 +198,5 @@ def cluster_robust(y, X, names, groups):
     pv = [2 * (1 - _normal_cdf(abs(t))) if not math.isnan(t) else float("nan")
           for t in tv]
     return OLSResult(["intercept"] + list(names), beta, se, tv, pv,
-                     n, k, r2, adj_r2, 0.0, resid,
+                     n, k, r2, adj_r2, None, resid,
                      label="按组聚类稳健")

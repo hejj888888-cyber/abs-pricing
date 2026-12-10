@@ -191,6 +191,17 @@ class TestStructure(unittest.TestCase):
         self.assertGreater(s, 0.0)
         self.assertLess(s, 0.45)
 
+        # 报告结论文案必须随「实际厚度 − 反解下限」的正负自动切换。
+        # 反超后若仍写"市场更保守、多出的部分"，就是事实错误。
+        from scripts.run_case import thickness_gap_sentence
+        below = thickness_gap_sentence(0.158, 0.093)
+        self.assertIn("低于不违约下限", below)
+        self.assertIn("超额利差是第二道防线", below)
+        self.assertNotIn("说明市场厚度比", below)
+        above = thickness_gap_sentence(0.050, 0.093)
+        self.assertIn("说明市场厚度比", above)
+        self.assertNotIn("低于不违约下限", above)
+
     def test_more_subordination_never_hurts(self):
         pool = sample_pool(charge_off_rate=0.12, recovery_rate=0.05)
         rows = build_schedule(pool)

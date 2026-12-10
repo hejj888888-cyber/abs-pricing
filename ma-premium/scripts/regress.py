@@ -42,6 +42,7 @@ log(交易金额，万元) —— 交易规模的可核验代理。
 
 import argparse
 import csv
+import json
 import math
 import os
 import sys
@@ -196,7 +197,12 @@ def main():
                         "{:.3f}".format(t), "{:.4f}".format(p),
                         "{:.6f}".format(se2), "{:.3f}".format(t2),
                         "{:.4f}".format(p2)])
-    print("\n结果已写入 output/regression_results.csv")
+    with open(os.path.join(OUT, "regression_meta.json"), "w",
+              encoding="utf-8") as f:
+        json.dump({"n": len(used), "k": len(names) + 1, "r2": m1.r2,
+                   "adj_r2": m1.adj_r2, "f_stat": m1.fstat,
+                   "skipped": sk}, f, ensure_ascii=False, indent=2)
+    print("\n结果已写入 output/regression_results.csv 与 regression_meta.json")
 
 
 if __name__ == "__main__":
