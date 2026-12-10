@@ -11,13 +11,19 @@ log(交易金额，万元) —— 交易规模的可核验代理。
 免费公开源没有标的净资产，无法构造真溢价率。这一限制本身是本项目的核心 GAP，
 在 docs/quantified-gap.md 中量化。本回归用于验证"公开数据能支持到哪一步"。
 
+样本口径
+--------
+仅人民币样本（交易金额以万元计，混币种无汇率换算会造成量纲混淆）。
+关联交易字段 SFGL 覆盖率约 1%，把缺失编码为 0 等于把缺失当作"非关联交易"，
+属人为造数据，故不进主回归，只在数据核验报告里披露覆盖率作为 GAP。
+支付方式同理未进入回归。
+
 驱动因素（全部来自东财并购重组库，可回溯到原始公告）
 --------------------------------------------------
     log_stake   : ln(收购股权比例)，控制交易规模的结构性部分
-    related     : 是否关联交易（明细接口 SFGL）
-    cash        : 支付方式是否现金（明细接口 METHODPAY，仅抽样子集有）
     completed   : 是否实施完成（列表 JD）
-    board_sh/sz : 上交所/深证主板虚拟变量（基准=其他板块）
+    exchange_sh : 上交所虚拟变量（基准=北交所）
+    exchange_sz : 深市虚拟变量，含深证主板 szzb 与创业板 cyb
     year_*      : 年份固定效应（基准=2015）
 
 识别局限
@@ -51,16 +57,24 @@ OUT = os.path.join(ROOT, "output")
 
 
 def load(min_year=2015, max_events=None, completed_only=False):
+    """只保留人民币样本——交易金额以「万元」计，混币种会造成量纲混淆。"""
     rows = []
+    skipped = {"currency": 0, "value": 0, "year": 0}
     with open(CSV, encoding="utf-8-sig") as f:
         for r in csv.DictReader(f):
+            # 币种过滤：非人民币金额不能与人民币直接比较（无汇率换算）。
+            if r["currency"] != "人民币":
+                skipped["currency"] += 1
+                continue
             try:
                 v = float(r["deal_value_wan"])
                 stake = float(r["stake_pct"]) if r["stake_pct"] else None
             except ValueError:
+                skipped["value"] += 1
                 continue
             y = int((r["ann_date"] or "0000")[:4])
             if y < min_year or v <= 0:
+                skipped["value"] += 1
                 continue
             if completed_only and "完成" not in r["progress"]:
                 continue
@@ -70,6 +84,7 @@ def load(min_year=2015, max_events=None, completed_only=False):
             r["_stake"] = stake
             r["_year"] = y
             rows.append(r)
+    load.skipped = skipped
     if max_events:
         rows = rows[:max_events]
     return rows
@@ -88,14 +103,19 @@ def build(rows):
         if stake is None:
             continue          # 股权比例缺失：无法控制交易结构
         y = math.log(r["_v"])
+        # related_party 只在约 1% 样本有值；把缺失编码成 0 等于把缺失当作
+        # 「非关联交易」，是人为造数据。因此关联交易变量不进主回归，
+        # 仅在数据核验报告里披露覆盖率，作为 GAP 的一部分。
+        # 板块编码：szzb=深证主板、cyb=创业板、sh=上交所、bjs=北交所。
+        # 深市虚拟变量要同时含 szzb 与 cyb（旧版漏了 cyb，5,806 条创业板
+        # 被错误归到基准组）。
         x = [
             math.log(stake),
-            1.0 if r["related_party"] == "是" else 0.0,
             1.0 if "完成" in r["progress"] else 0.0,
             1.0 if r["market"] == "sh" else 0.0,
-            1.0 if r["market"] in ("szzb", "szcy", "sz") else 0.0,
+            1.0 if r["market"] in ("szzb", "cyb", "sz") else 0.0,
         ]
-        nm = ["log_stake", "related", "completed", "exchange_sh", "exchange_sz"]
+        nm = ["log_stake", "completed", "exchange_sh", "exchange_sz"]
         for yy in years[1:]:                       # 基准年 = 最早一年
             x.append(1.0 if r["_year"] == yy else 0.0)
             nm.append("year_{}".format(yy))
@@ -135,6 +155,11 @@ def main():
     a = ap.parse_args()
 
     rows = load(a.min_year, a.top, a.completed_only)
+    sk = getattr(load, "skipped", {})
+    print("=" * 72)
+    print("样本筛选：仅人民币；剔除 币种 {} / 金额或年份 {} 条".format(
+        sk.get("currency", 0), sk.get("value", 0)))
+    print("关联交易字段覆盖率不足（约 1%），不作为回归驱动因素。")
     print("=" * 72)
     print("描述性统计（公开可得字段）")
     print("=" * 72)
