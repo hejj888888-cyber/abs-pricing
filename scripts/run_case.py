@@ -10,12 +10,13 @@ import argparse
 import csv
 import glob
 import json
+import math
 import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from abs import Pool, build_schedule, Tranche, run_waterfall, solve_coupons, tranche_metrics
+from abs import Pool, build_schedule, Tranche, run_waterfall, solve_coupons, tranche_metrics, irr
 from abs.vintage import VintageCurve, from_dict as vintage_from_dict
 from abs.trigger import TriggerTerms
 from abs.cashflow import summarize_pool
@@ -142,9 +143,13 @@ def run_scenario(pool, tranches, structure, sc, vintage=None, terms=None,
             cap = max(m - 1, 0)
             if cap < pool_s.revolving_months:
                 rows2 = build_schedule(pool_s, revolving_cap=cap, **kw)
+                # pre_fired 只抑制事件重复记录；加速清偿的「执行状态」必须单独
+                # 传进去，否则第二遍 accel_month 全程为 0，触发后仍向次级支付
+                # 期间收益（发行说明书要求加速后剩余资金转入本金账户）。
                 res2 = run_waterfall(rows2, pool_s.balance, tr_s, pay_mode,
                                      trigger_cdr, terms,
-                                     pre_fired={e.code for e in auto})
+                                     pre_fired={e.code for e in auto},
+                                     accel_from_month=m)
                 # 第一遍是「未截断循环期」的反事实轨迹，其上的欠息/本金逾期事件
                 # 在截断重算后不再成立。早期版本把两遍事件全部合并，导致出现
                 # 「模型第 19 月结束却记录第 21 月欠息」这类矛盾。
@@ -512,10 +517,12 @@ def servicer_section(case, pool, tranches):
     if note:
         L.append("\n**本单口径**：{}\n".format(note))
     L.append("")
-    L.append("**怎么读**：真正被改变的是**循环期长度**，不是分配。加速清偿一旦触发，"
-             "持续购买立即终止，累计购买从基准的量级掉到表里那个数——这是这条条款的"
-             "全部实质后果。优先A 的本息合计几乎不动（顺序偿付 + 超额利差保护下它始终"
-             "足额受偿），说明**这条条款对优先档不是信用风险，是规模风险**。\n")
+    L.append("**怎么读**：本表最直接可量化的后果是**循环期长度**：加速清偿一旦触发，"
+             "持续购买立即终止，累计购买从基准的量级掉到表里那个数。另一个后果按条款"
+             "同步执行——次月起停止支付次级期间收益、剩余资金转入本金账户，它不改变"
+             "瀑布顺序（本单为顺序偿付），但会影响各档本金损失。优先A 的本息合计几乎"
+             "不动（顺序偿付 + 超额利差保护下它始终足额受偿），因此这条条款对优先A "
+             "主要体现为**规模风险**，对次级与次级优先档则直接影响损失归属。\n")
     L.append("> 注：本单披露的综合费率合计仅 {:.3f}%，「换一家服务机构」本身的费用差异"
              "可以忽略；它的真实杀伤力在混同风险——回收款还在原服务机构账上、划转链条中断，"
              "那是另一条链路（第 5 周）。这里不拿一个「不敏感」的结论冒充实测通过。\n"
@@ -873,8 +880,8 @@ def build_report(case, pool, tranches, results, summaries, min_sub, counterfactu
     L.append("\n## 五、厚度与超额利差\n")
     L.append(md_table(["档位", "厚度", "静态吸收的净损失区间", "基准损失", "压力损失", "极端损失"],
                       thickness_analysis(tranches, scenario_metrics)))
-    L.append("\n**超额利差**：资产端收益率 {} − 证券端加权票面 {} − 服务费 {} ≈ **{}**（年化）。\n".format(
-        pct(pool.annual_yield), pct(weighted_coupon), pct(pool.servicing_fee_rate), pct(excess)))
+    L.append("\n**超额利差**：资产端收益率 {} − 证券端加权票面 {} − 综合费率 {} ≈ **{}**（年化）。\n".format(
+        pct(pool.annual_yield), pct(weighted_coupon), pct(pool.servicing_fee_rate, 3), pct(excess)))
     pierce = ("已超过次级厚度 {} 个百分点".format(f"{(sev_loss - sub.share) * 100:.2f}")
               if sev_loss > sub.share else "未超过次级厚度")
     # 早期版本把「净损失 − 次级承担」整体算作超额利差吸收，但极端情景下
@@ -893,6 +900,22 @@ def build_report(case, pool, tranches, results, summaries, min_sub, counterfactu
                  "`excess_sweep=0` 报出 **{}**。这是基于公开分配顺序的条件性模型结果，"
                  "**不是市场报价**；原 0%–100% 后端报酬区间对本单不适用，已撤销。\n".format(
                      pct(sub_yield_high)))
+        # 发行价口径：够花次级实际按 102 元/百元面值发行，票面「不适用」。
+        # 引擎按面值投入算出的是模型收益率，不等于投资者实际投入 102 元的 IRR。
+        issue_price = float(case.get("disclosed", {}).get("sub_issue_price", 100) or 100)
+        if abs(issue_price - 100.0) > 1e-9:
+            # 用基准情景现金流（与 sub_yield_high 同口径），不能用压力情景的——
+            # 压力下次级本金全损、IRR 无解。
+            cf_sub = results[0][1].cashflow[sub.name]
+            face_sub = results[0][1].notional[sub.name]
+            y_price = irr(cf_sub, face_sub * issue_price / 100.0)
+            L.append("\n> **发行价口径说明**：次级档发行结果公告的实际发行价为 **{:g} 元/百元面值**、"
+                     "票面「不适用」（无固定票面，不等于 0% 固定票面）。上面的 **{}** 是按"
+                     "**面值 100 元投入**的模型收益率；同一现金流若按实际发行价 {:g} 元投入，"
+                     "投资者 IRR 为 **{}**，相差约 {:.2f} 个百分点。两者都不是市场报价，"
+                     "该差异不改变资产池现金流与分层厚度结论。\n".format(
+                         issue_price, pct(sub_yield_high), issue_price, pct(y_price),
+                         abs(sub_yield_high - y_price) * 100))
     else:
         L.append("\n> **次级档的实现收益率只能给条件区间，给不出点估计。** 说明书的分配顺序末端是"
                  "「先支付后端服务报酬，再由次级取得剩余收益」，即次级拿到的是扣完后端报酬之后的"
@@ -918,7 +941,8 @@ def build_report(case, pool, tranches, results, summaries, min_sub, counterfactu
     for t in tranches[:-1]:
         v = disc.get(t.name)
         if v is not None:
-            rows.append([f"{t.name} 的披露信用支持", pct(v, 1), "劣后档 + 超额抵押合计"])
+            rows.append([f"{t.name} 的披露信用支持", pct(v, 1),
+                         "联合资信评级报告披露（含超额抵押）"])
     L.append(md_table(["项目", "数值", "口径"], rows))
 
     if min_sub:
@@ -944,7 +968,9 @@ def build_report(case, pool, tranches, results, summaries, min_sub, counterfactu
         pm,
         "所有本金优先偿付优先A，A 清零后依次轮到 B、C，次级最后——"
         "因此本单**在顺序偿付条款下，加速清偿不改变瀑布的分配顺序**，"
-        "其唯一可量化的后果是「持续购买终止、提前进入摊还期」。"
+        "但有两项可量化后果：①「持续购买终止、提前进入摊还期」；"
+        "②「次月起停止支付次级期间收益，剩余资金转入本金账户」"
+        "（两份发行说明书一致规定：仅在未发生加速清偿时才继续分配次级期间收益）。"
         if pm == "sequential" else
         "循环期内各档按比例受偿本金，一旦触发加速清偿即转为顺序偿付——"
         "此时加速清偿对优先档是实质保护。"))
@@ -1147,6 +1173,11 @@ def run_one(case_path, out_dir, quiet=False):
                                    structure.get("pay_mode", "sequential"),
                                    structure.get("trigger_cdr", 0.06), terms=terms,
                                    evaluator=_eval_sub)
+    # 二分返回的是最后一个安全值，但报告只显示两位小数百分比（0.01pp）。
+    # 若直接向下截断，老师拿展示值代回会重现优先档损失。对外口径统一向上
+    # 取整到 0.01pp，保证「报告写多少，代回就安全多少」。
+    if min_sub is not None:
+        min_sub = math.ceil(min_sub * 10000) / 10000
 
     # 次级收益率的上下界：后端服务报酬占期末剩余 100% / 0%
     rows_b = results[0][0]

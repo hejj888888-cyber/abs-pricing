@@ -79,7 +79,8 @@ def tranche_metrics(result, tranche):
         "评级": tranche.rating,
         "发行规模(亿元)": notional / 1e8,
         "占比": tranche.share,
-        "票面利率": tranche.coupon,
+        # 次级无固定票面（发行结果公告写「不适用」），不能显示为 0% 固定票面。
+        "票面利率": tranche.coupon if tranche.mode != "residual" else None,
         "目标收益率": tranche.target_yield if tranche.mode != "residual" else None,
         "实现收益率": realized,
         "定价基准": tranche.reference_yield,

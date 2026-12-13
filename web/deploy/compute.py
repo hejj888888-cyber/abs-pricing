@@ -1,7 +1,7 @@
 """Web 版 ABS 定价计算核心：复用既有 abs/ 引擎与 run_case 的情景逻辑。
 
 这里不重写任何算法——所有现金流、瀑布、触发、守恒校验都调用仓库里那套
-已被 99 项测试钉死的实现。Web 层只做三件事：
+已被 100 项测试钉死的实现。Web 层只做三件事：
     1. 把前端 JSON 参数还原成 Pool / Tranche / TriggerTerms
     2. 调 run_scenario 跑三情景 + min_subordination 反解厚度
     3. 把结果压成前端能画的紧凑 JSON
@@ -10,6 +10,7 @@
 """
 
 import json
+import math
 import os
 import sys
 
@@ -100,6 +101,10 @@ def compute(payload):
         structure.get("pay_mode", "sequential"),
         structure.get("trigger_cdr", 0.06), terms=terms,
         evaluator=_eval_sub)
+    # 与 run_case.py 一致：对外展示值向上取整到 0.01pp，避免两位小数
+    # 向下截断后拿展示值代回仍出现优先档损失。
+    if min_sub is not None:
+        min_sub = math.ceil(min_sub * 10000) / 10000
 
     sub_share = tranches[-1].share
     base_loss = summaries[0]["净损失率"]

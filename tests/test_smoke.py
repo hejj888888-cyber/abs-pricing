@@ -242,6 +242,39 @@ class TestStructure(unittest.TestCase):
             self.assertTrue(any(w_low.unpaid_principal[t.name] > 1.0
                                 for t in tr[:-1]), fname + " 下限应具临界性")
 
+    def test_accel_stops_sub_income_in_real_cases(self):
+        """加速清偿后不得再向次级支付期间收益（发行说明书条款）。
+
+        第二遍重跑截断循环期时用 pre_fired 抑制事件重复记录，但早期版本没有
+        把第一遍确认的触发时点传给瀑布执行状态，导致 accel_month 全程为 0、
+        次级期间收益一直付到期末。这里用真实案例的两遍完整流程钉死该性质。
+        """
+        import json
+        from abs.trigger import TriggerTerms
+        from abs.vintage import from_dict as vintage_from_dict
+        from scripts.run_case import run_scenario
+
+        cases_dir = os.path.join(os.path.dirname(os.path.dirname(
+            os.path.abspath(__file__))), "cases")
+        for fname in ("dingyou_2025_3.json", "gouhua_2025_2.json"):
+            with open(os.path.join(cases_dir, fname), encoding="utf-8") as f:
+                c = json.load(f)
+            p = Pool.from_dict(c["pool"])
+            tr = [Tranche.from_dict(t) for t in c["tranches"]]
+            st = c.get("structure", {})
+            v = vintage_from_dict(c.get("vintage"))
+            tm = TriggerTerms.from_dict(c.get("triggers"))
+            for sc in c["scenarios"]:
+                rows, res, _ = run_scenario(p, tr, st, sc, v, tm)
+                m = res.accel_month
+                if not m:
+                    continue   # 基准情景未触发，次级期间收益正常支付
+                after = [x for i, x in enumerate(res.sub_income)
+                         if rows[i]["month"] > m and x > 1e-9]
+                self.assertEqual(after, [],
+                                 "{} {} 第{}月加速后仍支付次级期间收益".format(
+                                     fname, sc["id"], m))
+
     def test_more_subordination_never_hurts(self):
         pool = sample_pool(charge_off_rate=0.12, recovery_rate=0.05)
         rows = build_schedule(pool)

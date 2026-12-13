@@ -68,11 +68,16 @@ class WaterfallResult:
 
 
 def run_waterfall(rows, pool_balance, tranches, pay_mode="sequential", trigger_cdr=0.06,
-                  terms=None, pre_fired=None, excess_sweep=0.0):
+                  terms=None, pre_fired=None, excess_sweep=0.0, accel_from_month=0):
     """terms 不为 None 时启用多条件触发；否则退回单一累计核销率阈值。
 
     pre_fired      已判定触发的条件代号集合。加速清偿一旦发生不可逆，重跑时不能再
                    把同一个条件当成"新事件"记录，故由调用方传进来。
+    accel_from_month
+                   重跑（截断循环期）时，第一遍已确认的加速清偿生效月份。
+                   pre_fired 只抑制事件重复记录，不能代替执行状态：不传本参数时
+                   accel_month 会全程为 0，导致触发后仍向次级支付期间收益。
+                   按原有语义，判定在月末进行，故从第 m+1 月起按加速后规则分配。
     excess_sweep   期末剩余中作为**后端服务报酬**归服务商的比例，[0, 1]。
 
                    鼎柚说明书分配顺序末端：(f) 支付后端服务报酬 → (g) 剩余全部作为
@@ -207,6 +212,12 @@ def run_waterfall(rows, pool_balance, tranches, pay_mode="sequential", trigger_c
                     accel_month = row["month"]
         elif accel_month == 0 and row["cum_charge_off_rate"] > trigger_cdr:
             accel_month = row["month"]
+
+        # 重跑时把第一遍已确认的触发时点真正写入执行状态。事件记录由 pre_fired
+        # 抑制（不重复入表），但加速清偿后的资金分配规则必须生效：次月起停止
+        # 支付次级期间收益。放在触发判定之后，保持「当月判定、次月生效」语义。
+        if accel_from_month and row["month"] >= accel_from_month and accel_month == 0:
+            accel_month = accel_from_month
 
         # 4) 剩余留存（次级期间收益已在上一步支付，不再重复扣）
         if avail > 1e-9:

@@ -4,7 +4,7 @@
 >
 > 《投资银行理论与实践》期末作业 · 第二题
 > 目标：模拟"大模型真做研究"的完整流程——选题、对标行业第一、承认并量化 GAP、九周迭代、可复现交付。
-> **重要声明**：免费公开源拿不到标的净资产，**academically defined 的并购溢价率无法计算**。本项目不编造数据，而是把这个"不可得"本身作为核心 GAP 量化，并用可核验的 `log(交易金额)` 作为因变量做驱动因素回归。详见 [`docs/quantified-gap.md`](docs/quantified-gap.md)。
+> **重要声明**：本次使用的公开接口**没有能够批量统一使用的结构化净资产字段**，交易简介里的零散数字不足以拼成与交易时点、标的范围、收购比例一致的分母，**academically defined 的并购溢价率无法计算**。本项目不编造数据，而是把这个"不可得"本身作为核心 GAP 量化，并用可核验的 `log(交易金额)` 作为因变量做驱动因素回归。详见 [`docs/quantified-gap.md`](docs/quantified-gap.md)。
 
 ---
 
@@ -29,7 +29,7 @@
 | 数据采集器 | `scripts/fetch_events.py` | 东财公开结构化接口，断点续传，可复跑 |
 | 数据核验报告 | `output/verify_report.md` | 去重/完整率/量纲/日期/描述统计 |
 | 零依赖 OLS 引擎 | `abs/ols.py` | 纯标准库，HC1 稳健 SE + 收购方聚类稳健 SE（三明治 `inv·meat·inv`） |
-| 回归脚本 | `scripts/regress.py` | `log(交易金额)` ~ 关联/完成/板块/股权比例 + 年份 FE |
+| 回归脚本 | `scripts/regress.py` | `log(交易金额)` ~ `log_stake` / `completed` / `exchange_sh` / `exchange_sz` + 年份固定效应（关联交易字段覆盖率约 1%，未入主回归） |
 | 回归结果 | `output/regression_results.csv` | 两套标准误的系数/SE/t/p 对照表 |
 | 回归引擎测试 | `tests/test_ols.py` | 7 项，覆盖线性拟合/正交设计/HC1 手算对照/聚类/共线/CDF |
 | GAP 量化文档 | `docs/quantified-gap.md` | 对标行业第一 + 取证过程 + 升级路径 |
