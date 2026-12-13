@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ABS 分层定价器 · 消费金融</title>
+<style>
+:root{--bg:#f5f6f8;--card:#fff;--ink:#1a1d21;--sub:#61666e;--line:#e2e5ea;
+      --accent:#1f6e8c;--accent-soft:#e8f1f5;--ok:#1f8c5c;--warn:#b5761a;
+      --bad:#b13b3b;--radius:10px}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);
+     font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+.wrap{max-width:1180px;margin:0 auto;padding:28px 20px 60px}
+h1{font-size:22px;margin:0 0 6px;font-weight:600}
+h2{font-size:16px;margin:0 0 14px;font-weight:600}
+h3{font-size:14px;margin:18px 0 8px;font-weight:600}
+.lead{color:var(--sub);margin:0 0 22px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+      padding:18px 20px;margin-bottom:16px}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px 16px}
+label{display:block;font-size:12px;color:var(--sub);margin-bottom:4px}
+input,select{width:100%;padding:7px 9px;border:1px solid var(--line);border-radius:6px;
+             font:13px/1.4 var(--body,inherit);background:#fff;color:var(--ink)}
+.tag{display:inline-block;font-size:10px;padding:1px 5px;border-radius:3px;margin-left:5px;vertical-align:1px}
+.tag-disc{background:#e7f2ec;color:var(--ok)}
+.tag-map{background:#f6eeda;color:var(--warn)}
+.tag-assume{background:#f6e7e7;color:var(--bad)}
+button{padding:9px 18px;border:1px solid var(--accent);border-radius:6px;
+       background:var(--accent);color:#fff;font-size:13px;cursor:pointer}
+button:hover{opacity:.9}
+button.ghost{background:#fff;color:var(--accent)}
+.controls{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:14px 0 20px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:8px}
+.kpi{background:var(--accent-soft);border-radius:8px;padding:12px 14px}
+.kpi .k{font-size:11px;color:var(--sub)}
+.kpi .v{font-size:21px;font-weight:600;margin-top:3px}
+.kpi .s{font-size:11px;color:var(--sub)}
+.note{border-left:3px solid var(--accent);background:var(--accent-soft);
+      padding:10px 14px;border-radius:0 6px 6px 0;margin:12px 0;font-size:13px}
+.bad{color:var(--bad)}.ok{color:var(--ok)}
+table{width:100%;border-collapse:collapse;font-size:12px;margin-top:8px}
+th,td{border-bottom:1px solid var(--line);padding:7px 8px;text-align:right}
+th:first-child,td:first-child{text-align:left}
+th{color:var(--sub);font-weight:500}
+.err{background:#fae9e9;color:var(--bad);padding:10px 14px;border-radius:6px;margin:10px 0}
+.muted{color:var(--sub);font-size:12px}
+#chart{width:100%;height:220px;border:1px solid var(--line);border-radius:8px;background:#fff}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+@media(max-width:780px){.two{grid-template-columns:1fr}}
+code{background:var(--accent-soft);padding:1px 4px;border-radius:3px;font-size:12px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>ABS 分层定价器</h1>
+  <p class="lead">填资产池参数 → 算三情景现金流 → 反解最小次级厚度 → 看覆盖倍数。计算逻辑直接调用仓库里的 <code>abs/</code> 引擎，与 99 项测试跑的是同一套代码。</p>
+
+  <div class="card">
+    <h2>1 · 选案例或填参数</h2>
+    <div class="controls">
+      <select id="preset" style="width:auto;min-width:260px"><option value="">— 载入真实案例预设 —</option></select>
+      <button class="ghost" id="reset">恢复预设参数</button>
+      <span class="muted">参数旁的标记：<span class="tag tag-disc">披露</span> 评级报告原文 · <span class="tag tag-map">映射</span> 语义换算 · <span class="tag tag-assume">假设</span> 公开资料未给</span>
+    </div>
+    <div class="row">
+      <div><label>资产池余额（亿元）<span class="tag tag-disc">披露</span></label><input id="balance" value="15.03"></div>
+      <div><label>收益率 % <span class="tag tag-disc">披露</span></label><input id="annual_yield" value="21.49"></div>
+      <div><label>核销率 %（累计终身）<span class="tag tag-disc">披露</span></label><input id="charge_off_rate" value="3.14"></div>
+      <div><label>月还款率 % <span class="tag tag-disc">披露</span></label><input id="monthly_repayment_rate" value="19.87"></div>
+      <div><label>购买率 % <span class="tag tag-disc">披露</span></label><input id="reinvest_rate" value="100"></div>
+      <div><label>回收率 % <span class="tag tag-map">映射</span></label><input id="recovery_rate" value="3.31"></div>
+      <div><label>回收滞后（月）<span class="tag tag-map">映射</span></label><input id="recovery_lag_months" value="6"></div>
+      <div><label>服务费率 % <span class="tag tag-disc">披露</span></label><input id="servicing_fee_rate" value="0.01"></div>
+      <div><label>循环期（月）<span class="tag tag-disc">披露</span></label><input id="revolving_months" value="8"></div>
+      <div><label>摊还期上限（月）<span class="tag tag-assume">假设</span></label><input id="amort_months" value="13"></div>
+      <div><label>税率 % <span class="tag tag-disc">披露</span></label><input id="tax_rate" value="3.26"></div>
+      <div><label>分层占比 A/B/C/次级（逗号分隔）</label><input id="shares" value="74.4418,5.7877,10.3081,9.2503"></div>
+      <div><label>各档票面 %（逗号分隔）</label><input id="coupons" value="1.85,2.20,2.75,0"></div>
+      <div><label>购买口径</label><select id="purchase_base"><option value="available">V4 当月可用资金（现行）</option><option value="principal">V3 当期本金（旧版）</option></select></div>
+    </div>
+    <div class="controls"><button id="run">计算</button><span class="muted" id="status"></span></div>
+    <div id="err" class="err" style="display:none"></div>
+  </div>
+
+  <div id="result" style="display:none">
+    <div class="card">
+      <h2>2 · 核心结果</h2>
+      <div class="kpis">
+        <div class="kpi"><div class="k">反解最小次级厚度</div><div class="v" id="kMin">—</div><div class="s">极端情景下优先档不违约</div></div>
+        <div class="kpi"><div class="k">实际次级厚度</div><div class="v" id="kSub">—</div><div class="s">你填的分层占比</div></div>
+        <div class="kpi"><div class="k">压力覆盖倍数</div><div class="v" id="kCoverS">—</div><div class="s">实际厚度 ÷ 极端净损失</div></div>
+        <div class="kpi"><div class="k">基准覆盖倍数</div><div class="v" id="kCoverB">—</div><div class="s">实际厚度 ÷ 基准净损失</div></div>
+        <div class="kpi"><div class="k">守恒残差</div><div class="v" id="kCons">—</div><div class="s">三个情景全部通过才算对</div></div>
+      </div>
+      <div class="note" id="verdict"></div>
+    </div>
+
+    <div class="two">
+      <div class="card">
+        <h2>3 · 三情景对照</h2>
+        <table id="scenTable"><thead><tr><th>情景</th><th>净损失率</th><th>持续购买(亿)</th><th>守恒</th></tr></thead><tbody></tbody></table>
+        <p class="muted">压力参数沿用评级机构披露的乘数（核销 ×3.3 / ×5.5，月还款 ×0.72 / ×0.5，购买率 ×0.77 / ×0.55）。</p>
+      </div>
+      <div class="card">
+        <h2>4 · 现金流曲线</h2>
+        <svg id="chart" viewBox="0 0 560 220" preserveAspectRatio="none"></svg>
+        <p class="muted"><span class="ok">■</span> 资产池余额 &nbsp; <span class="bad">■</span> 当期回收款（亿元，每 3 月取样）</p>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>5 · 极端情景各档指标</h2>
+      <table id="trTable"><thead><tr><th>档位</th><th>占比</th><th>票面</th><th>实现收益率</th><th>WAL(年)</th></tr></thead><tbody></tbody></table>
+      <p class="muted">票面为发行结果实际值；极端情景下优先档受损时标为「该档受损」。</p>
+    </div>
+  </div>
+
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+let presets = [], current = null;
+
+function pct(x,d){ return x==null?'—':(x*100).toFixed(d==null?2:d)+'%'; }
+function num(x,d){
+  if(x==null) return '—';
+  d = d==null?2:d;
+  // 避免 toFixed 的浮点边界问题（1.835.toFixed(2) 会给 1.83，与报告口径不符）
+  const p=Math.pow(10,d);
+  return (Math.round((x+Number.EPSILON)*p)/p).toFixed(d);
+}
+
+fetch('/api/presets').then(r=>r.json()).then(list=>{
+  presets = list;
+  list.forEach(p=>{
+    const o=document.createElement('option'); o.value=p.key; o.textContent=p.name; $('#preset').appendChild(o);
+  });
+  if(list.length){
+    // 默认载入第一个真实案例：手填参数缺 purchase_base / 场景乘数等隐藏字段，
+    // 会让 Pool 用默认值、算出与正式报告不一致的结果。从预设出发再改可见参数才对。
+    $('#preset').value=list[0].key;
+    loadPreset(list[0].key);
+  }
+}).catch(e=>{ $('#status').textContent='预设加载失败：'+e.message; });
+
+$('#preset').addEventListener('change', e=>{
+  if(e.target.value){
+    loadPreset(e.target.value);
+    // 切换预设后立即算一次，避免界面停留在上一单的结果上造成误读
+    $('#run').click();
+  }
+});
+
+function loadPreset(key){
+  const p = presets.find(x=>x.key===key); if(!p) return;
+  current = p;
+  const q=p.pool;
+  // 浮点参数按合理精度显示，避免 21.490000000000002 这种噪声
+  const set=(id,v)=>{const el=$('#'+id); if(el&&v!=null)
+    el.value = typeof v==='number' ? Number(v.toFixed(6)) : v;};
+  set('balance', q.balance/1e8);
+  set('annual_yield', q.annual_yield*100);
+  set('charge_off_rate', q.charge_off_rate*100);
+  set('monthly_repayment_rate', q.monthly_repayment_rate*100);
+  set('reinvest_rate', q.reinvest_rate*100);
+  set('recovery_rate', q.recovery_rate*100);
+  set('recovery_lag_months', q.recovery_lag_months);
+  set('servicing_fee_rate', q.servicing_fee_rate*100);
+  set('revolving_months', q.revolving_months);
+  set('amort_months', q.amort_months);
+  set('tax_rate', (q.tax_rate||0)*100);
+  set('shares', p.tranches.map(t=>(t.share*100).toFixed(4)).join(','));
+  set('coupons', p.tranches.map(t=>Number(((t.coupon||0)*100).toFixed(4))).join(','));
+  set('purchase_base', q.purchase_base||'available');
+  $('#status').textContent='已载入：'+p.name;
+}
+$('#reset').addEventListener('click',()=>{ if(current) loadPreset(current.key); });
+
+function collect(){
+  const n=id=>parseFloat($('#'+id).value);
+  const shares=$('#shares').value.split(',').map(x=>parseFloat(x)/100);
+  const coupons=$('#coupons').value.split(',').map(x=>parseFloat(x)/100);
+  const base = current ? JSON.parse(JSON.stringify(current)) : {};
+  const pool = Object.assign({}, base.pool||{}, {
+    balance: n('balance')*1e8, annual_yield: n('annual_yield')/100,
+    charge_off_rate: n('charge_off_rate')/100,
+    monthly_repayment_rate: n('monthly_repayment_rate')/100,
+    reinvest_rate: n('reinvest_rate')/100, recovery_rate: n('recovery_rate')/100,
+    recovery_lag_months: n('recovery_lag_months'), servicing_fee_rate: n('servicing_fee_rate')/100,
+    revolving_months: Math.round(n('revolving_months')), amort_months: Math.round(n('amort_months')),
+    tax_rate: n('tax_rate')/100, purchase_base: $('#purchase_base').value,
+    security_cost_rate: coupons.slice(0,-1).reduce((s,c,i)=>s+c*shares[i],0),
+    sub_share: shares[shares.length-1],
+    sub_income_rate: (base.tranches||[]).length ? (base.tranches[base.tranches.length-1].income_rate||0.03) : 0.03,
+    sub_income_carry: (base.structure||{}).sub_income_carry != null ? base.structure.sub_income_carry : true
+  });
+  const tranches = (base.tranches||[]).map((t,i)=>Object.assign({},t,{share:shares[i],coupon:coupons[i]}));
+  return {
+    case_name: base.name || '自定义案例', pool,
+    tranches: tranches.length ? tranches : shares.map((s,i)=>({
+      name:i===shares.length-1?'次级':'优先'+(i+1), share:s, mode:i===shares.length-1?'residual':'fixed',
+      coupon:coupons[i], reference_yield:0.015, income_rate:i===shares.length-1?0.03:undefined
+    })),
+    structure: base.structure||{pay_mode:'sequential'},
+    triggers: base.triggers||{}, vintage: base.vintage||{},
+    scenarios: base.scenarios||null
+  };
+}
+
+$('#run').addEventListener('click', async ()=>{
+  $('#err').style.display='none'; $('#status').textContent='计算中…';
+  try{
+    const r = await fetch('/api/compute',{method:'POST',headers:{'Content-Type':'application/json'},
+                                          body:JSON.stringify(collect())});
+    const out = await r.json();
+    if(out.error) throw new Error(out.error);
+    render(out); $('#status').textContent='完成';
+  }catch(e){ $('#err').textContent='出错：'+e.message; $('#err').style.display='block';
+             $('#status').textContent='失败'; }
+});
+
+function render(o){
+  $('#result').style.display='block';
+  $('#kMin').textContent=o.min_sub_txt;
+  $('#kSub').textContent=pct(o.sub_share,1);
+  $('#kCoverS').textContent=num(o.cover_sev)+'x';
+  $('#kCoverB').textContent=num(o.cover_base)+'x';
+  const allOk=o.scenarios.every(s=>s.conservation_ok);
+  $('#kCons').textContent=allOk?'0.00':'异常';
+  $('#kCons').className='v '+(allOk?'ok':'bad');
+  if(o.gap_pp>=0){
+    $('#verdict').innerHTML='反解下限 '+o.min_sub_txt+' 低于实际厚度 '+pct(o.sub_share,1)+
+      '（差 +'+o.gap_pp.toFixed(1)+'pp）：市场厚度比「不违约下限」更保守，多出的部分用于抵御模型误差与参数漂移。';
+  }else{
+    $('#verdict').innerHTML='<b>反解下限 '+o.min_sub_txt+' 高于实际厚度 '+pct(o.sub_share,1)+
+      '（差 '+o.gap_pp.toFixed(1)+'pp）：实际厚度低于不违约下限，结构不足以只靠次级厚度覆盖极端损失，'+
+      '超额利差是第二道防线。</b>不能解读为「市场更保守」。';
+  }
+  const tb=$('#scenTable').querySelector('tbody'); tb.innerHTML='';
+  o.scenarios.forEach(s=>{
+    const tr=document.createElement('tr');
+    tr.innerHTML='<td>'+s.label+'</td><td>'+pct(s.net_loss_rate)+'</td><td>'+num(s.purchase_yi)+
+      '</td><td class="'+(s.conservation_ok?'ok':'bad')+'">'+(s.conservation_ok?'通过':'失败')+'</td>';
+    tb.appendChild(tr);
+  });
+  const tt=$('#trTable').querySelector('tbody'); tt.innerHTML='';
+  const last=o.scenarios[o.scenarios.length-1];
+  last.tranches.forEach(t=>{
+    const tr=document.createElement('tr');
+    const realizedCell = t.impaired
+      ? '<span class="bad" title="压力情景下该档本金/利息受损，负收益率是真实结果，不是计算错误">该档受损</span>'
+      : (t.realized==null?'—':pct(t.realized));
+    tr.innerHTML='<td>'+t.name+'</td><td>'+pct(t.share,1)+'</td><td>'+(t.coupon==null?'—':pct(t.coupon))+
+      '</td><td>'+realizedCell+'</td><td>'+num(t.wal,2)+'</td>';
+    tt.appendChild(tr);
+  });
+  draw(last.curve);
+}
+
+function draw(curve){
+  const svg=$('#chart'), W=560,H=220,P=28;
+  const xs=curve.map(p=>p.m), maxM=Math.max(...xs,1);
+  const maxB=Math.max(...curve.map(p=>p.bal),0.01), maxC=Math.max(...curve.map(p=>p.collection),0.01);
+  const X=m=>P+(m/maxM)*(W-2*P), Yb=v=>H-P-(v/maxB)*(H-2*P), Yc=v=>H-P-(v/maxC)*(H-2*P);
+  const path=(key,Y)=>curve.map((p,i)=>(i?'L':'M')+X(p.m).toFixed(1)+','+Y(p[key]).toFixed(1)).join(' ');
+  svg.innerHTML=
+    '<line x1="'+P+'" y1="'+(H-P)+'" x2="'+(W-P)+'" y2="'+(H-P)+'" stroke="#ccc"/>'+
+    '<path d="'+path('bal',Yb)+'" fill="none" stroke="#1f8c5c" stroke-width="2"/>'+
+    '<path d="'+path('collection',Yc)+'" fill="none" stroke="#b13b3b" stroke-width="2"/>'+
+    '<text x="'+P+'" y="14" font-size="10" fill="#61666e">余额峰值 '+num(maxB)+' 亿</text>';
+}
+</script>
+</body>
+</html>
