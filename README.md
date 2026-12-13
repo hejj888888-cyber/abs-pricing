@@ -86,10 +86,14 @@ python -m unittest discover -s tests -v # 99 项测试
 
 可选：网页版参数化界面（同一套 `abs/` 引擎，不是独立网站）：
 
+**在线可直接打开（无需安装）**：https://abs-pricing-tool.app.workbuddy.host/?sharecode=ICDQP53XGD
+
+本地启动：
+
 ```bash
 python web/server.py                    # 打开 http://127.0.0.1:8765
 ```
-内置两单真实案例预设，可改参数后重算厚度、覆盖倍数与现金流；只监听本机，零第三方依赖。
+内置两单真实案例预设，可改参数后重算厚度、覆盖倍数与现金流；本地版只监听本机，零第三方依赖。在线版与本地版同源同算法（同一套 `abs/` 引擎、同样两单预设）。
 
 产出：
 
