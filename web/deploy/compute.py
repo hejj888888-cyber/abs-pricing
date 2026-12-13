@@ -83,13 +83,23 @@ def compute(payload):
         results.append(r)
         summaries.append(summarize_pool(r[0], pool))
 
-    # 厚度反解与 run_case.py 第 1040 行一致：用极端情景的现金流 + 原始 tranches，
-    # 不是 sev[2]（那是 tranche_metrics 字典，没有 .name/.share）。
+    # 厚度反解与 run_case.py 一致：每个候选厚度重跑完整压力情景（重算证券利息、
+    # 持续购买资金与压力票面），保留原分层占比之和以维持超额抵押。
+    # 早期版本只用固定现金流重跑瀑布，反解值代回完整模型后优先档仍会受损。
+    from abs.structure import _build as _rebuild_tranches
     sev = results[-1]
+    sev_sc = scenarios[-1]
+    total_share = sum(t.share for t in tranches)
+
+    def _eval_sub(s):
+        tr_s = _rebuild_tranches(tranches, s, total_share)
+        return run_scenario(pool, tr_s, structure, sev_sc, vintage, terms)[1]
+
     min_sub, trace = min_subordination(
         sev[0], pool.balance, tranches,
         structure.get("pay_mode", "sequential"),
-        structure.get("trigger_cdr", 0.06), terms=None)
+        structure.get("trigger_cdr", 0.06), terms=terms,
+        evaluator=_eval_sub)
 
     sub_share = tranches[-1].share
     base_loss = summaries[0]["净损失率"]
@@ -101,6 +111,7 @@ def compute(payload):
         scen_out.append({
             "id": sc.get("id", ""),
             "label": sc.get("label", ""),
+            "note": sc.get("note", ""),
             "net_loss_rate": round(s["净损失率"], 6),
             "net_loss_yi": round(s.get("净损失(亿元)", 0.0), 4),
             "recovery_yi": round(s.get("累计回收本金(亿元)", 0.0), 4),
@@ -111,10 +122,13 @@ def compute(payload):
             "tranches": [
                 {"name": m["档位"], "share": round(m["占比"], 6),
                  "coupon": round(m["票面利率"], 6) if m.get("票面利率") is not None else None,
-                 # 压力情景下某档被击穿时，实现收益率会是负数——这是真实结果不是 bug，
-                 # 但直接显示负 IRR 容易被误读为程序出错，交给前端标注"该档受损"。
+                 # 受损判定优先看本金损失率与欠息金额，不能只看实现收益率：
+                 # 次级本金 100% 损失时 IRR 无解（None），旧逻辑会把它误判成「未受损」并显示横线。
                  "realized": round(m["实现收益率"], 6) if m.get("实现收益率") is not None else None,
-                 "impaired": (m.get("实现收益率") is not None and m["实现收益率"] < 0),
+                 "loss_rate": round(m.get("本金损失率", 0.0), 6),
+                 "unpaid_interest_wan": round(m.get("未付利息(万元)", 0.0), 2),
+                 "impaired": bool(m.get("本金损失率", 0.0) > 1e-9
+                                  or m.get("未付利息(万元)", 0.0) > 1e-6),
                  "wal": round(m["加权平均期限(年)"], 4) if m.get("加权平均期限(年)") is not None else None}
                 for m in metrics
             ],
@@ -144,6 +158,7 @@ def compute(payload):
         "sev_loss": round(sev_loss, 6),
         "base_loss": round(base_loss, 6),
         "search_steps": len(trace),
+        "n_scenarios": len(scen_out),
         "scenarios": scen_out,
         "min_sub_txt": pct(min_sub, 2) if min_sub is not None else "超出上限",
     }

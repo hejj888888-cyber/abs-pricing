@@ -30,7 +30,7 @@ PARAM_LABELS = [
     ("recovery_rate", "核销后回收率", "%", 0.01),
     ("recovery_lag_months", "回收滞后", "月", 1),
     ("recovery_distribution", "回收时间分布", "—", 1),
-    ("servicing_fee_rate", "服务费率", "%", 0.01),
+    ("servicing_fee_rate", "综合费率（含受托/保管等）", "%", 0.01),
     ("revolving_months", "循环购买期", "月", 1),
     ("amort_months", "摊还期上限", "月", 1),
 ]
@@ -40,7 +40,7 @@ def pct(x, nd=2):
     return "—" if x is None else f"{x * 100:.{nd}f}%"
 
 
-def thickness_gap_sentence(min_sub, share):
+def thickness_gap_sentence(min_sub, share, sev_metrics=None, tranches=None):
     """按「实际厚度 − 反解下限」的正负自动选择结论文案。
 
     数字会随口径修正而变化，文案如果写死就会在反超后变成事实错误，
@@ -49,15 +49,30 @@ def thickness_gap_sentence(min_sub, share):
     if min_sub is None:
         return ""
     gap_pp = (share - min_sub) * 100
+    # 损失描述从情景指标动态生成，不写死"次级损失 0%"这类会被模型推翻的文案。
+    loss_note = ""
+    if sev_metrics is not None and tranches is not None:
+        parts = []
+        for i, t in enumerate(tranches):
+            loss = sev_metrics[i]["本金损失率"]
+            if loss > 1e-9:
+                parts.append("{}{:.2f}%".format(t.name, loss * 100))
+        if parts:
+            loss_note = ("在本模型设定的极端压力情景下，各档本金损失为 {}，"
+                         "说明超额利差的信用支持存在边界。").format("、".join(parts))
+        else:
+            loss_note = "在本模型设定的极端压力情景下，各档本金均足额偿付。"
+
     if gap_pp >= 0:
         return ("反解下限 {} 与实际厚度 {} 的差额为 +{:.1f} 个百分点，"
-                "说明市场厚度比「不违约下限」更保守，多出的部分用于抵御模型误差与参数漂移。").format(
-                    pct(min_sub), pct(share, 1), gap_pp)
+                "说明市场厚度比「不违约下限」更保守，多出的部分用于抵御模型误差与参数漂移。"
+                "{}上述结果属模型压力试算，不据此判断真实证券是否违约。").format(
+                    pct(min_sub), pct(share, 1), gap_pp, loss_note)
     return ("反解下限 {} 高于实际厚度 {}，差额为 {:.1f} 个百分点。"
             "**实际厚度低于不违约下限，说明结构不足以只靠次级厚度覆盖极端损失，"
-            "超额利差是第二道防线**：模型中超额利差先吸收损失，因此同一次运行里次级实际损失仍可为 0%。"
-            "这是量化出的核心 GAP，不能解读为「市场更保守」。").format(
-                pct(min_sub), pct(share, 1), gap_pp)
+            "超额利差是第二道防线**。{}这是量化出的核心 GAP，不能解读为「市场更保守」；"
+            "上述结果属模型压力试算，不据此判断真实证券是否违约。").format(
+                pct(min_sub), pct(share, 1), gap_pp, loss_note)
 
 
 def run_scenario(pool, tranches, structure, sc, vintage=None, terms=None,
@@ -130,7 +145,25 @@ def run_scenario(pool, tranches, structure, sc, vintage=None, terms=None,
                 res2 = run_waterfall(rows2, pool_s.balance, tr_s, pay_mode,
                                      trigger_cdr, terms,
                                      pre_fired={e.code for e in auto})
-                res2.trigger_events = list(result.trigger_events) + res2.trigger_events
+                # 第一遍是「未截断循环期」的反事实轨迹，其上的欠息/本金逾期事件
+                # 在截断重算后不再成立。早期版本把两遍事件全部合并，导致出现
+                # 「模型第 19 月结束却记录第 21 月欠息」这类矛盾。
+                # 这里只保留第一遍中真正引发提前终止、且时点不超过触发月的 accel
+                # 事件作为触发原因，其余一律以第二遍（实际轨迹）的判定为准；
+                # 并统一裁掉超出最终存续期的事件。
+                first_keep = [e for e in result.trigger_events
+                              if e.kind == "accel" and e.month <= m]
+                merged = first_keep + list(res2.trigger_events)
+                final_month = max((r["month"] for r in rows2), default=m)
+                merged = [e for e in merged if e.month <= final_month]
+                seen = set()
+                dedup = []
+                for e in sorted(merged, key=lambda x: (x.month, x.code)):
+                    key = (e.month, e.code)
+                    if key not in seen:
+                        seen.add(key)
+                        dedup.append(e)
+                res2.trigger_events = dedup
                 res2.accel_month = m
                 rows, result = rows2, res2
             else:
@@ -436,7 +469,7 @@ def servicer_section(case, pool, tranches):
       够花 (130)(b) 同为解任事件；(130)(c) 是「未在规定时间内任命后备服务机构」，无缓冲。
 
     本节只把「事件何时发生、后果何时兑现」这条链路跑出来，不做参数敏感性——
-    因为服务费率仅 0.01%，替换本身对现金流的直接影响接近于零；真正有量级的是
+    因为披露的综合费率不足 0.02%，替换本身对现金流的直接影响接近于零；真正有量级的是
     混同风险（回收款划转链条断掉），那是第 5 周的事。
     """
     terms0 = TriggerTerms.from_dict(case.get("triggers"))
@@ -483,9 +516,10 @@ def servicer_section(case, pool, tranches):
              "持续购买立即终止，累计购买从基准的量级掉到表里那个数——这是这条条款的"
              "全部实质后果。优先A 的本息合计几乎不动（顺序偿付 + 超额利差保护下它始终"
              "足额受偿），说明**这条条款对优先档不是信用风险，是规模风险**。\n")
-    L.append("> 注：服务费率仅 0.01%，「换一家服务机构」本身的费用差异可以忽略；"
-             "它的真实杀伤力在混同风险——回收款还在原服务机构账上、划转链条中断，"
-             "那是另一条链路（第 5 周）。这里不拿一个「不敏感」的结论冒充实测通过。\n")
+    L.append("> 注：本单披露的综合费率合计仅 {:.3f}%，「换一家服务机构」本身的费用差异"
+             "可以忽略；它的真实杀伤力在混同风险——回收款还在原服务机构账上、划转链条中断，"
+             "那是另一条链路（第 5 周）。这里不拿一个「不敏感」的结论冒充实测通过。\n"
+             .format(pool.servicing_fee_rate * 100))
     return L
 
 
@@ -580,6 +614,9 @@ def param_table(case, pool):
             shown = f"{val / div:,.2f}"
         elif unit == "月":
             shown = f"{val:.0f}"
+        elif key == "servicing_fee_rate":
+            # 够花费率合计 0.016%，两位小数会被显示成 0.02%，与披露值不符。
+            shown = f"{val / div:.3f}%"
         else:
             shown = f"{val / div:.2f}%"
         src, note = ps.get(key, ("—", ""))
@@ -627,9 +664,15 @@ def build_report(case, pool, tranches, results, summaries, min_sub, counterfactu
     L.append(param_table(case, pool))
     L.append("\n> 分层数据：{}\n".format(case.get("tranche_sources", "")))
     ps = case.get("param_sources", {})
-    n_disc = sum(1 for v in ps.values() if v[0] == "披露")
-    L.append("> 披露参数 {} 项，假设参数 {} 项。假设项的影响在第八节说明。\n".format(
-        n_disc, len(ps) - n_disc))
+    kinds = [v[0] for v in ps.values()]
+    n_disc = sum(1 for k in kinds if k == "披露")
+    n_base = sum(1 for k in kinds if k.startswith("披露（"))
+    n_map = sum(1 for k in kinds if k in ("映射", "换算"))
+    n_assume = sum(1 for k in kinds if k == "假设")
+    L.append("> 来源分类：产品/评级报告直接披露 {} 项、评级机构披露的基准假设 {} 项、"
+             "模型映射与换算 {} 项、本项目显式假设 {} 项。"
+             "基准假设与映射/换算项的含义及局限在第八节说明。\n".format(
+                 n_disc, n_base, n_map, n_assume))
 
     v = case.get("vintage")
     if v:
@@ -732,24 +775,42 @@ def build_report(case, pool, tranches, results, summaries, min_sub, counterfactu
                              stop_revolving=False)
         purch_full = sum(r["purchase"] for r in _full[0])
 
+        # 披露的持续购买支出：按与两种模型口径的绝对偏差判定哪一个更接近，
+        # 不再写死"更接近未截断"。两单结论实际相反（鼎柚偏未截断、够花偏截断）。
+        _bm = case.get("rating_benchmark") or {}
+        _inflow = _bm.get("aaa_inflow_wan") or {}
+        disc_purch = _inflow.get("持续购买支出")
+        if disc_purch:
+            # purch_full / purch_trunc 单位为元，披露值为万元，必须先换成同一单位。
+            full_wan, trunc_wan = purch_full / 1e4, purch_trunc / 1e4
+            dev_full = abs(full_wan - disc_purch) / disc_purch
+            dev_trunc = abs(trunc_wan - disc_purch) / disc_purch
+            closer = "未截断循环期" if dev_full < dev_trunc else "截断循环期"
+            compare_note = (
+                "披露的持续购买支出 {:,.2f} 万元，与未截断模型 {:,.0f} 万元偏差 {:+.1f}%、"
+                "与截断模型 {:,.0f} 万元偏差 {:+.1f}%，**本单数值上更接近{}的结果**。"
+                "该结论逐单判定，另一单的方向可能相反，不宜由单一案例推导评级机构"
+                "是否叠加了触发反馈。\n".format(
+                    disc_purch, full_wan, (full_wan - disc_purch) / disc_purch * 100,
+                    trunc_wan, (trunc_wan - disc_purch) / disc_purch * 100,
+                    closer))
+        else:
+            compare_note = ("公开文件未披露压力测试中触发事件的判定时点、现金流重跑方式"
+                            "及两者的迭代顺序，因此本节仅列数值对照，不据此认定评级机构"
+                            "是否叠加了触发机制反馈。\n")
+
         if peak > thr:
-            L.append("\n### 累计违约率阈值会被突破——披露值更接近「未叠加触发」口径\n")
+            L.append("\n### 累计违约率阈值会被突破——两种口径与披露值的接近程度逐单判定\n")
             L.append("按合同口径，本单各情景的累计违约率峰值 **{}**，首年阈值 {}，"
                      "**压力情景下会触发**加速清偿。\n".format(pct(peak), pct(thr, 0)))
             L.append("这个结论与上一版相反，原因是核销率口径修正：核销率由年化改为"
                      "**累计终身**口径后，累计违约本金约放大一倍，分母虽然被持续购买"
                      "稀释，仍不足以压到 5% 之下。\n")
-            L.append("**但披露的持续购买支出量级更接近「未叠加触发反馈」的口径。** "
-                     "图表20/21 给出的持续购买支出是在**接近完整循环期**下跑出来的；"
-                     "本模型一旦把加速清偿"
-                     "反馈进现金流（循环期截断到触发前一月），购买额由 {:,.0f} 万元掉到 "
-                     "{:,.0f} 万元，循环期被砍掉 {} 个月。\n".format(
+            L.append("本模型把加速清偿反馈进现金流（循环期截断到触发前一月）后，"
+                     "购买额由 {:,.0f} 万元掉到 {:,.0f} 万元，循环期被砍掉 {} 个月。\n".format(
                          wan(purch_full), wan(purch_trunc),
                          pool.revolving_months - (results[idx_aaa][1].revolving_cap or 0)))
-            L.append("披露的累计购买支出在数值上更接近本模型未截断循环期的结果。"
-                     "公开文件未披露压力测试中触发事件的判定时点、现金流重跑方式及两者的"
-                     "迭代顺序，因此本节仅将未截断结果作为数值对照，**不据此认定评级机构"
-                     "是否叠加了触发机制反馈**。\n")
+            L.append(compare_note)
         else:
             L.append("\n### 为什么累计违约率条款触发不了\n")
             L.append("按合同口径，本单三情景的累计违约率峰值 **{}**，首年阈值 {}，{}。\n".format(
@@ -816,8 +877,16 @@ def build_report(case, pool, tranches, results, summaries, min_sub, counterfactu
         pct(pool.annual_yield), pct(weighted_coupon), pct(pool.servicing_fee_rate), pct(excess)))
     pierce = ("已超过次级厚度 {} 个百分点".format(f"{(sev_loss - sub.share) * 100:.2f}")
               if sev_loss > sub.share else "未超过次级厚度")
-    L.append("极端情景净损失 {}，{}；次级实际损失 {}（约合资产池 {}），其中 {} 被超额利差吸收。".format(
-        pct(sev_loss), pierce, pct(sub_loss), pct(sub_loss * sub.share), pct(absorbed)))
+    # 早期版本把「净损失 − 次级承担」整体算作超额利差吸收，但极端情景下
+    # 优先档也会出现本金损失，该差额并非全部由利差吸收，归属错误，已撤回。
+    # 这里改为按各档实际本金损失拆分，剩余部分才记为超额利差与期间收益吸收。
+    senior_borne = sum(scenario_metrics[-1][i]["本金损失率"] * t.share
+                       for i, t in enumerate(tranches[:-1]))
+    sub_borne = sub_loss * sub.share
+    L.append("极端情景净损失 {}，{}；各档本金损失率见第四节，其中次级本金损失 {}（约合资产池 {}），"
+             "优先档合计承担约 {}（按各档占资产池比例折算）。剩余部分由超额利差与期间收益吸收；"
+             "由于优先档已出现本金损失，不能把「净损失 − 次级承担」整体归为超额利差吸收。".format(
+                 pct(sev_loss), pierce, pct(sub_loss), pct(sub_borne), pct(senior_borne)))
     if sub_yield_mode == "point":
         L.append("\n> **次级档收益按公开分配顺序报条件性模型点估计。** 本单的公开分配顺序"
                  "没有后端服务报酬科目，偿还次级本金后的剩余资金全部作为次级收益，因此按 "
@@ -852,16 +921,22 @@ def build_report(case, pool, tranches, results, summaries, min_sub, counterfactu
             rows.append([f"{t.name} 的披露信用支持", pct(v, 1), "劣后档 + 超额抵押合计"])
     L.append(md_table(["项目", "数值", "口径"], rows))
 
+    if min_sub:
+        L.append("\n" + thickness_gap_sentence(min_sub, sub.share,
+                                               scenario_metrics[-1], tranches))
     if floor_hit:
-        L.append("\n**这一节最值得说的不是数字，而是数字之间的关系。** 反解出来的「不违约下限」不到 0.5%，"
-                 "因为超额利差本身就在吸收损失，次级只需要覆盖利差兜不住的那一点点；"
-                 "而市场实际做到 {}，与极端情景净损失 {} 几乎相等（{:.2f}x）。\n".format(
-                     pct(sub.share, 1), pct(sev_loss), sub.share / sev_loss if sev_loss else 0))
-        L.append("结论：**分层厚度不是由「压力情景下不违约」决定的，而是由「压力情景下仍能守住优先档评级」决定的。**"
-                 "评级机构要的不是刚好不违约，是在模型误差、参数漂移、资产置换质量下降之后仍然不违约——"
-                 "这段缓冲在披露文件里看不到，也正好是本模型反解不出来的那部分。这就是核心 GAP。")
-    elif min_sub:
-        L.append("\n" + thickness_gap_sentence(min_sub, sub.share))
+        L.append("\n> 注：本次反解命中搜索下界，结果应读作「不超过该值」的下界估计，"
+                 "而非精确反解值。\n")
+
+    L.append("\n> **反解目标的边界（务必与评级机构目标区分）**：本项目的反解目标是考察"
+             "在**同一个统一极端压力情景下保护全部优先档**需要多少次级支持，"
+             "且安全判定只检查各档本金是否足额偿付，不检查利息是否按期足额支付。"
+             "评级机构按**各档目标信用等级分别**做压力测试：联合资信图表20 显示鼎柚 AAAsf "
+             "情景下优先A 足额偿付、优先B/C 本金不能全部偿付，图表21 显示够花 AAAsf 情景下"
+             "优先A/B 均足额偿付，这与各档目标评级相符，不构成评级设计失败。"
+             "因此反解下限与市场实际厚度之间的差距是**自定义结构目标下的条件对照**，"
+             "不能直接解释为真实产品的信用支持不足。反解值本身已代回完整压力情景做反向验证"
+             "（见 `tests/test_smoke.py`）。\n")
 
     L.append("\n## 七、触发机制\n")
     pm = case["structure"].get("pay_mode")
@@ -946,13 +1021,26 @@ def build_report(case, pool, tranches, results, summaries, min_sub, counterfactu
     L.extend(servicer_section(case, pool, tranches))
 
     L.append("\n## 八、假设与局限\n")
-    L.append("1. 循环购买期与摊还期长度披露文件中未直接给出，按「持续购买终止日」与优先档预期到期日倒推（见第一节来源列）。")
+    is_gouhua = str(case.get("case_id", "")).startswith("gouhua")
+    L.append("1. **期限口径**：联合资信图表17/18 已直接披露评级模型使用的持续购买期"
+             "（鼎柚 8 个月 / 够花 6 个月）与摊还期（鼎柚 13 个月 / 够花 **28 个月**），"
+             "综合费率、税率、压力调整系数亦为披露值，不再是「未取到具体数字」。"
+             + ("本单 `amort_months=37` 是按持续购买终止日至次级预期到期日推算的证券存续期，"
+                "与评级模型摊还期 28 个月口径不同，已在 `cases/README.md` 与第一节来源列说明；"
+                if is_gouhua else "鼎柚按日期推算的 13 个月与评级模型摊还期一致；")
+             + "模型终点由队列寿命与回收尾期决定，`amort_months` 不限制现金流长度，"
+               "把它改成 1 个月试算两单结果均不变，属只读参考参数。")
     L.append("2. 循环期按队列推演，购买额 = 当月可用于购买的资金 × 购买率，并以本金分账户"
              "余额封顶；未刻画资产置换质量下降与合格资产不足。循环期不分配本金，收入分账"
              "剩余转入本金账户用于持续购买，期末释放给次级。购买率分母按现行 V4 p.10"
              "「当月可用于购买的资金」实现（含上期本金账户留存与收入账户转入）；V3 的"
              "「上月」表述仅作版本沿革，见 `docs/purchase-base.md` 第一节。")
-    L.append("3. 真实交易在循环期按季付息，本模型按月计息并当月支付，会小幅高估优先档现金流的时间价值。")
+    if is_gouhua:
+        L.append("3. 联合资信够花图表18 披露的持续购买期为**按月付息不还本**；本模型按月计息"
+                 "并当月支付，与该付息频率一致，但循环期本金账户的处理仍按队列近似，"
+                 "未刻画逐笔支付日日历。")
+    else:
+        L.append("3. 真实交易在循环期按季付息，本模型按月计息并当月支付，会小幅高估优先档现金流的时间价值。")
     L.append("4. 核销率按评级方法 p.5 取**累计终身口径**（`核销率 = 逾期 90 天后仍未偿还的未偿本金余额 / "
              "静态池初始放款金额`）。实现上是**总量锁定 + 时序分配**：每个队列的终身核销总量固定为 "
              "`face × 最终压力核销率`，ramp 与账龄曲线只决定在哪几个月确认，不改变总量。"
@@ -968,9 +1056,13 @@ def build_report(case, pool, tranches, results, summaries, min_sub, counterfactu
              "因此仅报告 0% 与 100% 抽取边界形成的条件区间。够花的公开分配顺序没有后端服务报酬科目，"
              "偿还次级本金后的剩余资金全部作为次级收益，因此按 `excess_sweep=0` 报告条件性模型点估计，"
              "不再套用 0%–100% 区间。上述点估计或区间均不是市场报价。")
-    L.append("7. 核销后回收率与回收周期（6 个月）为披露值，未按催收渠道分层。基准把回收款"
-             "放在第 6 月一次性到账；`recovery_distribution` 支持按月分布，但公开文件没有"
-             "给出分布形状，任何非空取值都是显式建模假设，只用于第二节之三的敏感性分析。")
+    L.append("7. 核销后回收率取自**对应产品中债资信评级报告表15披露的压力测试基准假设**"
+             "（本单 {:.2f}%），属评级机构的建模假设，不代表本期资产池已经实际实现的回收率；"
+             "披露的 6 个月「回收周期」在本模型中被**映射**为核销后回收款固定滞后 6 个月，"
+             "原件并无「回收滞后」一词。基准把回收款放在第 6 月一次性到账；"
+             "`recovery_distribution` 支持按月分布，但公开文件没有给出分布形状，"
+             "任何非空取值都是本项目显式建模假设，只用于第二节之三的敏感性分析。\n"
+             .format(pool.recovery_rate * 100))
     L.append("8. 票面为发行结果的实际值（`mode: fixed`），不再由模型反解——面值发行下反解票面是循环论证，"
              "详见 `docs/param-calibration.md`。")
     L.append("9. 税率 3.26% 为评级报告披露值。公开交易文件显示，计税收入不只可能包含合同利息，"
@@ -984,9 +1076,10 @@ def build_report(case, pool, tranches, results, summaries, min_sub, counterfactu
              "29.10%，因此本模型直接使用项目披露值，不再通过评级方法表反推最低值。对于未披露"
              "最终压力参数的新案例，该最低值无法由公开资料实现，明确标记为 GAP。")
     L.append("11. **「二之二」对表那一栏统一在「不截断循环期」口径下进行**，以便与披露值可比；"
-             "第二节情景表与第七节则保留触发反馈（加速清偿→停止持续购买）。评级机构是否叠加触发，"
-             "公开文件只给了结论、没给逐月判定顺序，故本报告只写「披露值更接近未叠加口径」，"
-             "不写成结论。")
+             "第二节情景表与第七节则保留触发反馈（加速清偿→停止持续购买）。两单与披露持续购买"
+             "支出的接近方向并不一致：鼎柚更接近未截断模型，够花更接近截断模型。公开文件未披露"
+             "压力测试中触发事件的判定时点与逐月迭代顺序，因此本报告只列两种口径的数值对照，"
+             "**不据此认定评级机构是否叠加了触发反馈**；该差异本身已列入 GAP 分析。")
     return "\n".join(L)
 
 
@@ -1037,9 +1130,23 @@ def run_one(case_path, out_dir, quiet=False):
     cid = case.get("case_id", "case")
     write_schedule_csv(os.path.join(out_dir, f"{cid}_schedule.csv"), results[0][0])
 
+    # 厚度反解：每个候选厚度都重跑完整压力情景。
+    # 早期版本在「已算好的极端情景现金流」上只重跑瀑布，厚度改变后证券利息成本、
+    # 持续购买可用资金与压力票面都没有重算，导致反解值代回完整模型后优先档仍
+    # 出现本金损失（自证失败）。这里通过 evaluator 让候选厚度走完整 run_scenario，
+    # 同时保留原分层占比之和（鼎柚 0.997879 的超额抵押不能被抹掉）。
+    from abs.structure import _build as _rebuild_tranches
+    sev_sc = scenarios[-1]
+    total_share = sum(t.share for t in tranches)
+
+    def _eval_sub(s):
+        tr_s = _rebuild_tranches(tranches, s, total_share)
+        return run_scenario(pool, tr_s, structure, sev_sc, vintage, terms)[1]
+
     min_sub, _ = min_subordination(results[-1][0], pool.balance, tranches,
                                    structure.get("pay_mode", "sequential"),
-                                   structure.get("trigger_cdr", 0.06), terms=terms)
+                                   structure.get("trigger_cdr", 0.06), terms=terms,
+                                   evaluator=_eval_sub)
 
     # 次级收益率的上下界：后端服务报酬占期末剩余 100% / 0%
     rows_b = results[0][0]

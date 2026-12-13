@@ -130,7 +130,7 @@
       <thead><tr><th>环节</th><th>行业第一（方法论配置）</th><th>本项目（公开事件库）</th><th>GAP</th></tr></thead>
       <tbody>
         <tr><td>事件识别</td><td>付费库全量口径未取得授权，无法核对</td><td id="gEvt">—</td><td>覆盖差无法量化</td></tr>
-        <tr><td>溢价率因变量</td><td>(交易价−净资产)/净资产</td><td>拿不到：公开源无净资产，抽样 40 笔命中 0/40（小样本取证）</td><td class="c-gap">核心阻断</td></tr>
+        <tr><td>溢价率因变量</td><td>(交易价−净资产)/净资产</td><td>拿不到统一口径分母：无结构化净资产字段；600 条明细中 JYJJ 命中 22 条、OBJDETAILS 命中 159 条（72 条含金额）</td><td class="c-gap">核心阻断</td></tr>
         <tr><td>评估方法 / 买方 / 标的财务</td><td>评估法、ROA、现金流、成长性…</td><td>无结构化字段</td><td class="c-gap">维度差</td></tr>
         <tr><td>交易条款</td><td>业绩承诺、股份/现金比例、对赌</td><td>仅支付方式文本（抽样明细）</td><td class="c-gap">部分可得</td></tr>
         <tr><td>驱动因素回归</td><td>溢价率 ~ 关联/支付/成长 + 固定效应</td><td>交易规模 ~ log(股权比例)/完成/板块 + 年份 FE；关联与支付方式因覆盖率不足未入模</td><td class="c-gap">因变量不同</td></tr>

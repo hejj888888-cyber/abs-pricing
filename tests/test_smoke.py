@@ -202,6 +202,46 @@ class TestStructure(unittest.TestCase):
         self.assertIn("说明市场厚度比", above)
         self.assertNotIn("低于不违约下限", above)
 
+        # 反向验证：反解值代回**完整压力情景**后，所有优先档本金必须足额偿付。
+        # 早期版本在固定现金流上反解，代回后出现优先C/优先B本金损失，
+        # 属于自证失败。这里用真实案例 + evaluator 路径把该性质钉死。
+        import json
+        from abs.structure import _build as rebuild
+        from abs.trigger import TriggerTerms
+        from abs.vintage import from_dict as vintage_from_dict
+        from scripts.run_case import run_scenario
+
+        cases_dir = os.path.join(os.path.dirname(os.path.dirname(
+            os.path.abspath(__file__))), "cases")
+        for fname in ("dingyou_2025_3.json", "gouhua_2025_2.json"):
+            with open(os.path.join(cases_dir, fname), encoding="utf-8") as f:
+                c = json.load(f)
+            p = Pool.from_dict(c["pool"])
+            tr = [Tranche.from_dict(t) for t in c["tranches"]]
+            st = c.get("structure", {})
+            v = vintage_from_dict(c.get("vintage"))
+            tm = TriggerTerms.from_dict(c.get("triggers"))
+            sc = c["scenarios"][-1]
+            total = sum(t.share for t in tr)
+            rows, _, _ = run_scenario(p, tr, st, sc, v, tm)
+
+            def ev(sh):
+                return run_scenario(p, rebuild(tr, sh, total), st, sc, v, tm)[1]
+
+            ms, _ = min_subordination(rows, p.balance, tr,
+                                      st.get("pay_mode", "sequential"),
+                                      st.get("trigger_cdr", 0.06),
+                                      terms=tm, evaluator=ev)
+            self.assertIsNotNone(ms, fname + " 反解不应无解")
+            w = ev(ms)
+            for t in tr[:-1]:
+                self.assertLessEqual(w.unpaid_principal[t.name], 1.0,
+                                     "{} 代回后 {} 仍受损".format(fname, t.name))
+            # 低 0.1pp 必须重新出现优先档损失，确认下限不是保守过头
+            w_low = ev(ms - 0.001)
+            self.assertTrue(any(w_low.unpaid_principal[t.name] > 1.0
+                                for t in tr[:-1]), fname + " 下限应具临界性")
+
     def test_more_subordination_never_hurts(self):
         pool = sample_pool(charge_off_rate=0.12, recovery_rate=0.05)
         rows = build_schedule(pool)

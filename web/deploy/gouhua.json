@@ -1,1 +1,242 @@
-{"case_name":"够花2025年第二期个人消费贷款资产支持证券（海尔消金）","case_id":"gouhua-2025-2","data_status":"真实披露参数（票面为发行结果实际值，不再反解）","source":{"name":"中债资信评估有限责任公司《够花2025年第二期个人消费贷款资产支持证券信用评级报告》","url":"https://www.chinamoney.com.cn/dqs/cm-s-notice-query/fileDownLoad.do?contentId=3141326&mode=save&priority=0"},"pool":{"balance":1500000000,"annual_yield":0.2395,"monthly_repayment_rate":0.1623,"charge_off_rate":0.0441,"recovery_rate":0.0278,"recovery_lag_months":6,"recovery_distribution":[],"servicing_fee_rate":0.00016,"revolving_months":6,"amort_months":37,"reinvest_rate":1.0,"purchase_base":"available","purchase_base_note":"P0-B：按现行联合资信 V4.0.202406 p.10『当月新增资产规模/当月可用于购买的资金』及说明书 p.48 收入账户剩余转入本金账户条款，正式案例统一采用 available；principal 仅作旧版简化敏感性。","seasoning_months":1,"tax_rate":0.0326,"initial_pool_rate":0.2357,"yield_ramp_months":0},"structure":{"pay_mode":"sequential","trigger_cdr":0.05,"trigger_note":"已改用 triggers 多条件触发；trigger_cdr 仅在 triggers 缺失时作为旧逻辑兜底。","sub_income_carry":false,"sub_income_carry_note":"够花说明书 p.44(9)：次级期间收益可分配资金不足时，不足部分下一期不予补足，故取 false。","sub_yield_mode":"point","sub_yield_mode_note":"P1-6：够花公开分配顺序没有后端服务报酬科目，偿还次级本金后的剩余全部作为次级收益，按 excess_sweep=0 报条件性模型点估计；原 0%–100% 区间作废。"},"vintage":{"enabled":false,"tau":8.0,"shape":2.0,"calibration":"累计违约率曲线形态取自评级报告 p.13「静态样本池累计违约率」（67 个静态池）；报告正文给出可引用锚点：本期静态样本池推出的累计违约率均值为 3.46%。曲线仅重整时序，不改变损失总量。","disabled_reason":"第 5 周（P0-1 修复后）更新。**旧理由已作废**：此前写的「叠加曲线会截断损失」基于旧引擎（年化核销率 + 单余额标量），在 cohort 引擎下从未复测；修复总量/时序分离后实测两者都精确守恒，差异仅约 2.3 个百分点。当前真正的理由是：评级报告 p.13 只给静态样本池累计违约率**图形**（67 个池），没有逐月数据点，tau/k 无法从原件精确取得。主基准使用均匀时序，Weibull 仅作显式假设的敏感性分析。见 docs/loss-conservation.md 第八节。"},"tranches":[{"name":"优先A","share":0.712,"rating":"AAA","mode":"fixed","coupon":0.018,"reference_yield":0.015,"expected_maturity_month":11},{"name":"优先B","share":0.0827,"rating":"AAA","mode":"fixed","coupon":0.0195,"reference_yield":0.015,"expected_maturity_month":12},{"name":"次级","share":0.2053,"rating":"未评级","mode":"residual","reference_yield":0.015,"income_rate":0.03,"expected_maturity_month":43}],"computed":{"note":"本单无超额抵押：资产池 150,000.00 万元 = 证券 150,000 万元，故披露占比即占资产池比例。","securities_total":1500000000,"pool_balance":1500000000,"ratio_securities_to_pool":1.0,"overcollateralization":0,"oc_rate":0.0},"disclosed":{"tranche_size_wan":{"优先A":106800,"优先B":12400,"次级":30800},"tranche_pct_of_securities":{"优先A":0.712,"优先B":0.0827,"次级":0.2053},"coupon":{"优先A":0.018,"优先B":0.0195,"次级":null},"expected_maturity":{"优先A":"2026-06-26","优先B":"2026-07-26","次级":"2029-02-26"},"legal_maturity":"2032-02-26","trust_establish_date":"2025-07-08","revolving_end_date":"2026-01-31","sub_issue_price":102,"static_pool_cum_default_mean":0.0346,"liquidity_reserve":"第一个收款期间结束后开始按限额归集；贷款服务机构满足必备评级时限额为零"},"scenarios":[{"id":"base","label":"基准情景","note":"披露基准参数：收益率 23.95%、核销率 4.41%、月还款率 16.23%、购买率 100%","co_mult":1.0,"mrr_mult":1.0,"recovery_mult":1.0,"yield_mult":1.0,"ramp_months":0,"coupon_bps":0.0},{"id":"aaa","label":"AAAsf 压力情景","note":"收益率 20.00%（条款下限，不折损）、核销率×6.60（含调整系数1.20）、月还款率折损60%、购买率→46%、过渡4个月","co_mult":6.6,"mrr_mult":0.4,"recovery_mult":1.0,"yield_mult":0.8351,"ramp_months":4,"coupon_bps":0.005,"reinvest_mult":0.46}],"disclosed_support":{"优先A":0.288,"优先B":0.2053},"param_sources":{"balance":["披露","初始资产池未偿本金 150,000.00 万元，无超额抵押"],"annual_yield":["披露","联合资信报告图表18：收益率 23.95%（历史静态池基准）。初始资产池加权平均年利率为 23.57%（另一口径）"],"charge_off_rate":["披露","量化参数·核销率 4.41%（历史静态池平均）"],"monthly_repayment_rate":["披露","量化参数·月还款率 16.23%"],"reinvest_rate":["披露","量化参数·购买率 100%"],"recovery_rate":["披露","中债资信《表15》基准条件 2.78%；加压幅度下降 10%/20%/降至 0"],"recovery_lag_months":["披露","中债资信《表15》「回收周期(月)」= 6。原件无「回收滞后」一词，模型按回收周期映射"],"recovery_distribution":["假设","原件只披露「回收周期 6 个月」，未披露回收款在 6 个月内的分布形状。[] 表示第 6 月一次性到账（定点滞后）；任何非空分布均为本模型显式引入的假设，不得写成披露值。见 docs/recovery-timing.md"],"revolving_months":["披露","联合资信报告图表18：持续购买期 6 个月。早期版本按「持续购买终止日 2026-01-31」折成 7 个月，与评级机构建模口径不一致，已改为 6 个月"],"amort_months":["披露","持续购买终止日 2026-01-31 至次级预期到期日 2029-02-26，约 37 个月"],"servicing_fee_rate":["披露","图表18「费率合计」0.016%。早期版本假设 0.5%/年，已替换"],"tax_rate":["披露","图表18「税率」3.26%"]},"tranche_sources":"分层规模/占比/票面/到期日取自发行说明书与发行结果公告；本单无超额抵押，披露占比可直接用作占资产池比例","triggers":{"enabled":true,"cdr_first_year":0.05,"cdr_after_first_year":0.1,"first_year_months":12,"default_uplift":1.0,"default_uplift_note":"累计违约率 = 累计核销率 × 该系数。违约在前、核销在后，取 1.0 等于忽略该差，触发会偏晚；该系数无实证支撑，属显式假设。","flags":{},"servicer_grace_months":0,"servicer_grace_note":"够花(130)(c)是「未在规定时间内任命后备贷款服务机构」，条款本身没有 90 日缓冲，故宽限取 0：到期未任命即触发。(b)「贷款服务机构解任事件」为独立条件。","source":"发行说明书 (130) 加速清偿事件 / (131) 违约事件 / (132) 权利完善事件","principal_overdue_enabled":false,"principal_overdue_note":"够花(130)加速清偿事件仅四条（委托人丧失清偿能力、贷款服务机构解任、后备服务机构缺位、累计违约率），**没有**鼎柚(129)(f)那样的预期到期日本金触发条款。此处关闭不是因为模型偏差，而是因为这一单本来就没有这条条款。","cdr_note":"合同口径同源，分母含持续购买本金。阈值首年5%、第二年及以后10%，比鼎柚的8%更宽松，本单三情景峰值均低于阈值。"},"rating_benchmark":{"source":"联合资信《够花2025年第二期个人消费贷款资产支持证券信用评级报告》图表18/19/20（p.13-15）","pressure_adjust_coeff":1.2,"aaa_stress":{"yield_final":0.2,"co_final":0.291,"mrr_final":0.0649,"reinvest_final":0.46,"ramp_months":4,"coupon_bps":0.005},"aaa_result_wan":{"优先A":{"应付":106800.0,"实付":106800.0},"优先B":{"应付":12400.0,"实付":12400.0},"次级":{"应付":30800.0,"实付":3963.12}},"aaa_conclusion":"优先A 形成 15.38% 安全距离、优先B 形成 3.33% 安全距离，两档均能通过 AAAsf 情景下的压力测试。","note":"条款约定新增信贷资产加权平均年利率不低于 20%，故收益率不折损、直接取 20% 作为压力参数。","aaa_inflow_wan":{"回收款利息":16869.85,"回收款本金":131640.92,"持续购买支出":22743.88,"流入合计":148510.77,"税费":796.0},"purchase_clause":"《信托合同》4(2)「在「持续购买期」内，记入「信托收益账」的资金按照第9.5.1款约定分配完毕后仍有剩余资金的，则剩余资金转入「信托本金账」，用于持续购买「新增信贷资产」」（发行说明书 p.48）。","inflow_note":"图表21。勾稽：16869.85+131640.92=148510.77；148510.77−22743.88−796.00−1333.83−271.42−202.52=123163.12，优先A 106800 + 优先B 12400 后余 3963.12 归次级，与披露实付一致。**早期版本误称该科目为「特殊抽取支出」，属笔误**：联合资信报告 p.14 图表21「现金流出」栏原文为「持续购买支出 22,743.88」，与鼎柚同名。","pre_fix_netloss_wan":36504.0}}
+{
+  "case_name": "够花2025年第二期个人消费贷款资产支持证券（海尔消金）",
+  "case_id": "gouhua-2025-2",
+  "data_status": "真实披露参数（票面为发行结果实际值，不再反解）",
+  "source": {
+    "name": "中债资信评估有限责任公司《够花2025年第二期个人消费贷款资产支持证券信用评级报告》",
+    "url": "https://www.chinamoney.com.cn/dqs/cm-s-notice-query/fileDownLoad.do?contentId=3141326&mode=save&priority=0"
+  },
+  "pool": {
+    "balance": 1500000000,
+    "annual_yield": 0.2395,
+    "monthly_repayment_rate": 0.1623,
+    "charge_off_rate": 0.0441,
+    "recovery_rate": 0.0278,
+    "recovery_lag_months": 6,
+    "recovery_distribution": [],
+    "servicing_fee_rate": 0.00016,
+    "revolving_months": 6,
+    "amort_months": 37,
+    "reinvest_rate": 1.0,
+    "purchase_base": "available",
+    "purchase_base_note": "P0-B：按现行联合资信 V4.0.202406 p.10『当月新增资产规模/当月可用于购买的资金』及说明书 p.48 收入账户剩余转入本金账户条款，正式案例统一采用 available；principal 仅作旧版简化敏感性。",
+    "seasoning_months": 1,
+    "tax_rate": 0.0326,
+    "initial_pool_rate": 0.2357,
+    "yield_ramp_months": 0
+  },
+  "structure": {
+    "pay_mode": "sequential",
+    "trigger_cdr": 0.05,
+    "trigger_note": "已改用 triggers 多条件触发；trigger_cdr 仅在 triggers 缺失时作为旧逻辑兜底。",
+    "sub_income_carry": false,
+    "sub_income_carry_note": "够花说明书 p.44(9)：次级期间收益可分配资金不足时，不足部分下一期不予补足，故取 false。",
+    "sub_yield_mode": "point",
+    "sub_yield_mode_note": "P1-6：够花公开分配顺序没有后端服务报酬科目，偿还次级本金后的剩余全部作为次级收益，按 excess_sweep=0 报条件性模型点估计；原 0%–100% 区间作废。"
+  },
+  "vintage": {
+    "enabled": false,
+    "tau": 8.0,
+    "shape": 2.0,
+    "calibration": "累计违约率曲线形态取自评级报告 p.13「静态样本池累计违约率」（67 个静态池）；报告正文给出可引用锚点：本期静态样本池推出的累计违约率均值为 3.46%。曲线仅重整时序，不改变损失总量。",
+    "disabled_reason": "第 5 周（P0-1 修复后）更新。**旧理由已作废**：此前写的「叠加曲线会截断损失」基于旧引擎（年化核销率 + 单余额标量），在 cohort 引擎下从未复测；修复总量/时序分离后实测两者都精确守恒，差异仅约 2.3 个百分点。当前真正的理由是：评级报告 p.13 只给静态样本池累计违约率**图形**（67 个池），没有逐月数据点，tau/k 无法从原件精确取得。主基准使用均匀时序，Weibull 仅作显式假设的敏感性分析。见 docs/loss-conservation.md 第八节。"
+  },
+  "tranches": [
+    {
+      "name": "优先A",
+      "share": 0.712,
+      "rating": "AAA",
+      "mode": "fixed",
+      "coupon": 0.018,
+      "reference_yield": 0.015,
+      "expected_maturity_month": 11
+    },
+    {
+      "name": "优先B",
+      "share": 0.0827,
+      "rating": "AAA",
+      "mode": "fixed",
+      "coupon": 0.0195,
+      "reference_yield": 0.015,
+      "expected_maturity_month": 12
+    },
+    {
+      "name": "次级",
+      "share": 0.2053,
+      "rating": "未评级",
+      "mode": "residual",
+      "reference_yield": 0.015,
+      "income_rate": 0.03,
+      "expected_maturity_month": 43
+    }
+  ],
+  "computed": {
+    "note": "本单无超额抵押：资产池 150,000.00 万元 = 证券 150,000 万元，故披露占比即占资产池比例。",
+    "securities_total": 1500000000,
+    "pool_balance": 1500000000,
+    "ratio_securities_to_pool": 1.0,
+    "overcollateralization": 0,
+    "oc_rate": 0.0
+  },
+  "disclosed": {
+    "tranche_size_wan": {
+      "优先A": 106800,
+      "优先B": 12400,
+      "次级": 30800
+    },
+    "tranche_pct_of_securities": {
+      "优先A": 0.712,
+      "优先B": 0.0827,
+      "次级": 0.2053
+    },
+    "coupon": {
+      "优先A": 0.018,
+      "优先B": 0.0195,
+      "次级": null
+    },
+    "expected_maturity": {
+      "优先A": "2026-06-26",
+      "优先B": "2026-07-26",
+      "次级": "2029-02-26"
+    },
+    "legal_maturity": "2032-02-26",
+    "trust_establish_date": "2025-07-08",
+    "revolving_end_date": "2026-01-31",
+    "sub_issue_price": 102,
+    "static_pool_cum_default_mean": 0.0346,
+    "liquidity_reserve": "第一个收款期间结束后开始按限额归集；贷款服务机构满足必备评级时限额为零"
+  },
+  "scenarios": [
+    {
+      "id": "base",
+      "label": "基准情景",
+      "note": "披露基准参数：收益率 23.95%、核销率 4.41%、月还款率 16.23%、购买率 100%",
+      "co_mult": 1.0,
+      "mrr_mult": 1.0,
+      "recovery_mult": 1.0,
+      "yield_mult": 1.0,
+      "ramp_months": 0,
+      "coupon_bps": 0.0
+    },
+    {
+      "id": "aaa",
+      "label": "AAAsf 压力情景",
+      "note": "收益率 20.00%（条款下限，不折损）、核销率×6.60（含调整系数1.20）、月还款率折损60%、购买率→46%、过渡4个月",
+      "co_mult": 6.6,
+      "mrr_mult": 0.4,
+      "recovery_mult": 1.0,
+      "yield_mult": 0.8351,
+      "ramp_months": 4,
+      "coupon_bps": 0.005,
+      "reinvest_mult": 0.46
+    }
+  ],
+  "disclosed_support": {
+    "优先A": 0.288,
+    "优先B": 0.2053
+  },
+  "param_sources": {
+    "balance": [
+      "披露",
+      "初始资产池未偿本金 150,000.00 万元，无超额抵押"
+    ],
+    "annual_yield": [
+      "披露",
+      "联合资信报告图表18：收益率 23.95%（历史静态池基准）。初始资产池加权平均年利率为 23.57%（另一口径）"
+    ],
+    "charge_off_rate": [
+      "披露",
+      "量化参数·核销率 4.41%（历史静态池平均）"
+    ],
+    "monthly_repayment_rate": [
+      "披露",
+      "量化参数·月还款率 16.23%"
+    ],
+    "reinvest_rate": [
+      "披露",
+      "量化参数·购买率 100%"
+    ],
+    "recovery_rate": [
+      "披露（评级机构基准假设）",
+      "对应产品中债资信评级报告表15披露的压力测试基准假设 2.78%；加压幅度下降 10%/20%/降至 0。属评级机构的建模假设，不代表本期资产池已实现的回收率"
+    ],
+    "recovery_lag_months": [
+      "映射",
+      "中债资信《表15》披露「回收周期(月)」= 6；原件无「回收滞后」一词，本模型把披露的回收周期映射为核销后回收款固定滞后 6 个月到账"
+    ],
+    "recovery_distribution": [
+      "假设",
+      "原件只披露「回收周期 6 个月」，未披露回收款在 6 个月内的分布形状。[] 表示第 6 月一次性到账（定点滞后）；任何非空分布均为本模型显式引入的假设，不得写成披露值。见 docs/recovery-timing.md"
+    ],
+    "revolving_months": [
+      "披露",
+      "联合资信报告图表18：持续购买期 6 个月。早期版本按「持续购买终止日 2026-01-31」折成 7 个月，与评级机构建模口径不一致，已改为 6 个月"
+    ],
+    "amort_months": [
+      "换算",
+      "按持续购买终止日 2026-01-31 至次级预期到期日 2029-02-26 推算约 37 个月；联合资信图表18披露的评级模型摊还期为 28 个月，两者口径不同（交易日期推算的证券存续期 vs 评级模型参数）。该参数仅为只读参考：模型终点由队列寿命与回收尾期决定，amort_months 不限制现金流长度"
+    ],
+    "servicing_fee_rate": [
+      "披露",
+      "图表18「费率合计」0.016%，含受托、保管等费用，故正文称「综合费率」。早期版本假设 0.5%/年，已替换"
+    ],
+    "tax_rate": [
+      "披露",
+      "图表18「税率」3.26%"
+    ]
+  },
+  "tranche_sources": "分层规模/占比/票面/到期日取自发行说明书与发行结果公告；本单无超额抵押，披露占比可直接用作占资产池比例",
+  "triggers": {
+    "enabled": true,
+    "cdr_first_year": 0.05,
+    "cdr_after_first_year": 0.1,
+    "first_year_months": 12,
+    "default_uplift": 1.0,
+    "default_uplift_note": "累计违约率 = 累计核销率 × 该系数。违约在前、核销在后，取 1.0 等于忽略该差，触发会偏晚；该系数无实证支撑，属显式假设。",
+    "flags": {},
+    "servicer_grace_months": 0,
+    "servicer_grace_note": "够花(130)(c)是「未在规定时间内任命后备贷款服务机构」，条款本身没有 90 日缓冲，故宽限取 0：到期未任命即触发。(b)「贷款服务机构解任事件」为独立条件。",
+    "source": "发行说明书 (130) 加速清偿事件 / (131) 违约事件 / (132) 权利完善事件",
+    "principal_overdue_enabled": false,
+    "principal_overdue_note": "够花(130)加速清偿事件仅四条（委托人丧失清偿能力、贷款服务机构解任、后备服务机构缺位、累计违约率），**没有**鼎柚(129)(f)那样的预期到期日本金触发条款。此处关闭不是因为模型偏差，而是因为这一单本来就没有这条条款。",
+    "cdr_note": "合同口径同源，分母含持续购买本金。阈值首年5%、第二年及以后10%，比鼎柚的8%更宽松，本单三情景峰值均低于阈值。"
+  },
+  "rating_benchmark": {
+    "source": "联合资信《够花2025年第二期个人消费贷款资产支持证券信用评级报告》图表18/19/20（p.13-15）",
+    "pressure_adjust_coeff": 1.2,
+    "aaa_stress": {
+      "yield_final": 0.2,
+      "co_final": 0.291,
+      "mrr_final": 0.0649,
+      "reinvest_final": 0.46,
+      "ramp_months": 4,
+      "coupon_bps": 0.005
+    },
+    "aaa_result_wan": {
+      "优先A": {
+        "应付": 106800.0,
+        "实付": 106800.0
+      },
+      "优先B": {
+        "应付": 12400.0,
+        "实付": 12400.0
+      },
+      "次级": {
+        "应付": 30800.0,
+        "实付": 3963.12
+      }
+    },
+    "aaa_conclusion": "优先A 形成 15.38% 安全距离、优先B 形成 3.33% 安全距离，两档均能通过 AAAsf 情景下的压力测试。",
+    "note": "条款约定新增信贷资产加权平均年利率不低于 20%，故收益率不折损、直接取 20% 作为压力参数。",
+    "aaa_inflow_wan": {
+      "回收款利息": 16869.85,
+      "回收款本金": 131640.92,
+      "持续购买支出": 22743.88,
+      "流入合计": 148510.77,
+      "税费": 796.0
+    },
+    "purchase_clause": "《信托合同》4(2)「在「持续购买期」内，记入「信托收益账」的资金按照第9.5.1款约定分配完毕后仍有剩余资金的，则剩余资金转入「信托本金账」，用于持续购买「新增信贷资产」」（发行说明书 p.48）。",
+    "inflow_note": "图表21。勾稽：16869.85+131640.92=148510.77；148510.77−22743.88−796.00−1333.83−271.42−202.52=123163.12，优先A 106800 + 优先B 12400 后余 3963.12 归次级，与披露实付一致。**早期版本误称该科目为「特殊抽取支出」，属笔误**：联合资信报告 p.14 图表21「现金流出」栏原文为「持续购买支出 22,743.88」，与鼎柚同名。",
+    "pre_fix_netloss_wan": 36504.0
+  }
+}

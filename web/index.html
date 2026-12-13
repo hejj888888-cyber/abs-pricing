@@ -26,6 +26,8 @@ input,select{width:100%;padding:7px 9px;border:1px solid var(--line);border-radi
 .tag-disc{background:#e7f2ec;color:var(--ok)}
 .tag-map{background:#f6eeda;color:var(--warn)}
 .tag-assume{background:#f6e7e7;color:var(--bad)}
+.tag-base{background:#e8eef6;color:var(--accent)}
+input[readonly]{background:#f2f4f6;color:var(--sub);cursor:not-allowed}
 button{padding:9px 18px;border:1px solid var(--accent);border-radius:6px;
        background:var(--accent);color:#fff;font-size:13px;cursor:pointer}
 button:hover{opacity:.9}
@@ -54,14 +56,14 @@ code{background:var(--accent-soft);padding:1px 4px;border-radius:3px;font-size:1
 <body>
 <div class="wrap">
   <h1>ABS 分层定价器</h1>
-  <p class="lead">填资产池参数 → 算三情景现金流 → 反解最小次级厚度 → 看覆盖倍数。计算逻辑直接调用仓库里的 <code>abs/</code> 引擎，与 99 项测试跑的是同一套代码。</p>
+  <p class="lead">填资产池参数 → 按所选预设的情景数跑现金流 → 反解最小次级厚度 → 看覆盖倍数。计算逻辑直接调用仓库里的 <code>abs/</code> 引擎，与 99 项测试跑的是同一套代码。</p>
 
   <div class="card">
     <h2>1 · 选案例或填参数</h2>
     <div class="controls">
       <select id="preset" style="width:auto;min-width:260px"><option value="">— 载入真实案例预设 —</option></select>
       <button class="ghost" id="reset">恢复预设参数</button>
-      <span class="muted">参数旁的标记：<span class="tag tag-disc">披露</span> 评级报告原文 · <span class="tag tag-map">映射</span> 语义换算 · <span class="tag tag-assume">假设</span> 公开资料未给</span>
+      <span class="muted">参数旁的标记：<span class="tag tag-disc">披露</span> 产品/评级报告直接披露 · <span class="tag tag-base">评级基准假设</span> 评级机构建模假设 · <span class="tag tag-map">映射</span> 语义换算 · <span class="tag tag-assume">假设</span> 本项目显式假设</span>
     </div>
     <div class="row">
       <div><label>资产池余额（亿元）<span class="tag tag-disc">披露</span></label><input id="balance" value="15.03"></div>
@@ -69,11 +71,11 @@ code{background:var(--accent-soft);padding:1px 4px;border-radius:3px;font-size:1
       <div><label>核销率 %（累计终身）<span class="tag tag-disc">披露</span></label><input id="charge_off_rate" value="3.14"></div>
       <div><label>月还款率 % <span class="tag tag-disc">披露</span></label><input id="monthly_repayment_rate" value="19.87"></div>
       <div><label>购买率 % <span class="tag tag-disc">披露</span></label><input id="reinvest_rate" value="100"></div>
-      <div><label>回收率 % <span class="tag tag-map">映射</span></label><input id="recovery_rate" value="3.31"></div>
+      <div><label>回收率 % <span class="tag tag-base">评级基准假设</span></label><input id="recovery_rate" value="3.31"></div>
       <div><label>回收滞后（月）<span class="tag tag-map">映射</span></label><input id="recovery_lag_months" value="6"></div>
-      <div><label>服务费率 % <span class="tag tag-disc">披露</span></label><input id="servicing_fee_rate" value="0.01"></div>
+      <div><label>综合费率 % <span class="tag tag-disc">披露</span></label><input id="servicing_fee_rate" value="0.01"></div>
       <div><label>循环期（月）<span class="tag tag-disc">披露</span></label><input id="revolving_months" value="8"></div>
-      <div><label>摊还期上限（月）<span class="tag tag-disc">披露</span></label><input id="amort_months" value="13"></div>
+      <div><label>摊还期上限（月）<span class="tag tag-map">换算·只读</span></label><input id="amort_months" value="13" readonly title="按交易日期推算的证券存续期，仅供参考；模型终点由队列寿命与回收尾期决定，此值不参与现金流长度计算"></div>
       <div><label>税率 % <span class="tag tag-disc">披露</span></label><input id="tax_rate" value="3.26"></div>
       <div><label>分层占比 A/B/C/次级（逗号分隔）</label><input id="shares" value="74.4418,5.7877,10.3081,9.2503"></div>
       <div><label>各档票面 %（逗号分隔）</label><input id="coupons" value="1.85,2.20,2.75,0"></div>
@@ -99,9 +101,9 @@ code{background:var(--accent-soft);padding:1px 4px;border-radius:3px;font-size:1
 
     <div class="two">
       <div class="card">
-        <h2>3 · 三情景对照</h2>
+        <h2>3 · 情景对照 <span class="muted" id="scenCount"></span></h2>
         <table id="scenTable"><thead><tr><th>情景</th><th>净损失率</th><th>持续购买(亿)</th><th>守恒</th></tr></thead><tbody></tbody></table>
-        <p class="muted">压力参数沿用评级机构披露的乘数（核销 ×3.3 / ×5.5，月还款 ×0.72 / ×0.5，购买率 ×0.77 / ×0.55）。</p>
+        <div class="muted" id="scenNotes"></div>
       </div>
       <div class="card">
         <h2>4 · 现金流曲线</h2>
@@ -111,9 +113,9 @@ code{background:var(--accent-soft);padding:1px 4px;border-radius:3px;font-size:1
     </div>
 
     <div class="card">
-      <h2>5 · 极端情景各档指标</h2>
-      <table id="trTable"><thead><tr><th>档位</th><th>占比</th><th>票面</th><th>实现收益率</th><th>WAL(年)</th></tr></thead><tbody></tbody></table>
-      <p class="muted">票面为发行结果实际值；极端情景下优先档受损时标为「该档受损」。</p>
+      <h2>5 · 压力情景各档指标 <span class="muted" id="lastScen"></span></h2>
+      <table id="trTable"><thead><tr><th>档位</th><th>占比</th><th>票面</th><th>实现收益率</th><th>本金损失率</th><th>未付利息(万元)</th><th>WAL(年)</th></tr></thead><tbody></tbody></table>
+      <p class="muted">票面为发行结果实际值；受损判定按<strong>本金损失率与未付利息</strong>，不依赖实现收益率（次级本金 100% 损失时 IRR 无解）。本金损失率与欠息同时列出。</p>
     </div>
   </div>
 
@@ -227,6 +229,8 @@ function render(o){
   $('#kSub').textContent=pct(o.sub_share,1);
   $('#kCoverS').textContent=num(o.cover_sev)+'x';
   $('#kCoverB').textContent=num(o.cover_base)+'x';
+  $('#scenCount').textContent='（共 '+o.n_scenarios+' 个情景）';
+  $('#lastScen').textContent='— '+o.scenarios[o.scenarios.length-1].label;
   const allOk=o.scenarios.every(s=>s.conservation_ok);
   $('#kCons').textContent=allOk?'0.00':'异常';
   $('#kCons').className='v '+(allOk?'ok':'bad');
@@ -245,15 +249,20 @@ function render(o){
       '</td><td class="'+(s.conservation_ok?'ok':'bad')+'">'+(s.conservation_ok?'通过':'失败')+'</td>';
     tb.appendChild(tr);
   });
-  const tt=$('#trTable').querySelector('tbody'); tt.innerHTML='';
   const last=o.scenarios[o.scenarios.length-1];
+  $('#scenNotes').innerHTML=o.scenarios.filter(x=>x.note)
+    .map(x=>'<div style="margin-top:4px">· <b>'+x.label+'</b>：'+x.note+'</div>').join('');
+  const tt=$('#trTable').querySelector('tbody'); tt.innerHTML='';
   last.tranches.forEach(t=>{
     const tr=document.createElement('tr');
-    const realizedCell = t.impaired
-      ? '<span class="bad" title="压力情景下该档本金/利息受损，负收益率是真实结果，不是计算错误">该档受损</span>'
-      : (t.realized==null?'—':pct(t.realized));
-    tr.innerHTML='<td>'+t.name+'</td><td>'+pct(t.share,1)+'</td><td>'+(t.coupon==null?'—':pct(t.coupon))+
-      '</td><td>'+realizedCell+'</td><td>'+num(t.wal,2)+'</td>';
+    const irrCell = t.realized==null
+      ? '<span class="muted" title="现金流无法求解内部收益率（本金全部损失或现金流全为负），不是计算错误">无解（IRR 不适用）</span>'
+      : '<span class="'+(t.impaired?'bad':'')+'">'+pct(t.realized)+'</span>';
+    tr.innerHTML='<td>'+t.name+(t.impaired?' <span class="bad">· 受损</span>':'')+'</td><td>'+pct(t.share,1)+
+      '</td><td>'+(t.coupon==null?'—':pct(t.coupon))+
+      '</td><td>'+irrCell+'</td><td class="'+(t.loss_rate>0?'bad':'')+'">'+pct(t.loss_rate||0)+'</td>'+
+      '<td class="'+(t.unpaid_interest_wan>0?'bad':'')+'">'+num(t.unpaid_interest_wan||0,2)+'</td>'+
+      '<td>'+num(t.wal,2)+'</td>';
     tt.appendChild(tr);
   });
   draw(last.curve);
