@@ -73,13 +73,14 @@ code{background:var(--accent-soft);padding:1px 4px;border-radius:3px;font-size:1
       <div><label>回收滞后（月）<span class="tag tag-map">映射</span></label><input id="recovery_lag_months" value="6"></div>
       <div><label>服务费率 % <span class="tag tag-disc">披露</span></label><input id="servicing_fee_rate" value="0.01"></div>
       <div><label>循环期（月）<span class="tag tag-disc">披露</span></label><input id="revolving_months" value="8"></div>
-      <div><label>摊还期上限（月）<span class="tag tag-assume">假设</span></label><input id="amort_months" value="13"></div>
+      <div><label>摊还期上限（月）<span class="tag tag-disc">披露</span></label><input id="amort_months" value="13"></div>
       <div><label>税率 % <span class="tag tag-disc">披露</span></label><input id="tax_rate" value="3.26"></div>
       <div><label>分层占比 A/B/C/次级（逗号分隔）</label><input id="shares" value="74.4418,5.7877,10.3081,9.2503"></div>
       <div><label>各档票面 %（逗号分隔）</label><input id="coupons" value="1.85,2.20,2.75,0"></div>
       <div><label>购买口径</label><select id="purchase_base"><option value="available">V4 当月可用资金（现行）</option><option value="principal">V3 当期本金（旧版）</option></select></div>
     </div>
     <div class="controls"><button id="run">计算</button><span class="muted" id="status"></span></div>
+    <p class="muted">本页用于两单预设案例的敏感性试算；未显示的交易结构、触发条款和压力参数继续沿用所选预设。结果是在本模型公开参数与既定压力情景下的条件结果，不替代评级与投资决策。</p>
     <div id="err" class="err" style="display:none"></div>
   </div>
 
