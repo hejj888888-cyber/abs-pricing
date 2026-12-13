@@ -146,9 +146,13 @@ def run_scenario(pool, tranches, structure, sc, vintage=None, terms=None,
                 # pre_fired 只抑制事件重复记录；加速清偿的「执行状态」必须单独
                 # 传进去，否则第二遍 accel_month 全程为 0，触发后仍向次级支付
                 # 期间收益（发行说明书要求加速后剩余资金转入本金账户）。
+                # pre_fired 只取「时点不超过触发月」的条件：第一遍未截断轨迹上
+                # 触发月之后才出现的加速清偿事件（如第 14 月优先档本金逾期）在
+                # 第二遍已属另一条轨迹，若一并屏蔽，既不会被 first_keep 保留，
+                # 也不会在第二遍重新判定，事件表就会漏记。
                 res2 = run_waterfall(rows2, pool_s.balance, tr_s, pay_mode,
                                      trigger_cdr, terms,
-                                     pre_fired={e.code for e in auto},
+                                     pre_fired={e.code for e in auto if e.month <= m},
                                      accel_from_month=m)
                 # 第一遍是「未截断循环期」的反事实轨迹，其上的欠息/本金逾期事件
                 # 在截断重算后不再成立。早期版本把两遍事件全部合并，导致出现
@@ -277,10 +281,11 @@ def benchmark_section(case, pool, tranches, results, summaries):
         return []
     sc = case["scenarios"][idx]
     # 关键口径：披露的持续购买额是在**未截断循环期**下跑出来的。
-    # 核销率改为累计终身口径后，累计违约率会在第 5–6 个月越过 5% 阈值；
     # 若把加速清偿反馈进现金流（截断循环期），购买额会被砍掉一半以上，
-    # 与披露的 20.17 亿 / 2.27 亿明显不符。说明评级机构这次压力测试
-    # 是把压力参数代入现金流模型直接跑，没有再叠加触发机制的时序反馈。
+    # 与披露的 20.17 亿 / 2.27 亿明显不符；但两单方向并不一致（鼎柚更接近
+    # 未截断，够花更接近截断），公开文件也没披露评级机构的触发判定时点与
+    # 重跑顺序。因此这里只取「未截断循环期」这一个统一口径做对表，不据此
+    # 推断评级机构是否叠加了触发反馈。
     rows, result, metrics = run_scenario(pool, tranches, case.get("structure", {}),
                                          sc, vintage_from_dict(case.get("vintage")),
                                          TriggerTerms.from_dict(case.get("triggers")),
@@ -390,8 +395,51 @@ def benchmark_section(case, pool, tranches, results, summaries):
              "（流入合计 − 持续购买支出 − 税费 − 各档利息）代入顺序偿付瀑布，"
              "算术上必然得到披露的各档实付金额——上面这行勾稽在两单都精确成立，"
              "但它是**用披露汇总数做的算术验证**，只能说明瀑布顺序与税费封顶自洽，"
-             "不能证明评级机构内部用了同一套分配。模型自身分配结果已在 P1-4 后重新验证；"
-             "剩下的一切偏差都来自流入端，也就是资产模型。\n")
+             "不能证明评级机构内部用了同一套分配。\n")
+
+    # 支付端的可控对照：只替换压力票面，其余参数与情景设定不动。
+    # 公开报告没有披露评级机构的逐月现金流，无法把流入端与支付端分开；
+    # 但支付端基准本身确实不同（评级机构按**预期发行利率** +50bp 加压，
+    # 本项目按**实际发行利率** +50bp），这一项足以单独造成金额差异。
+    pcs = bm.get("pressure_coupons") or {}
+    if pcs:
+        from dataclasses import replace as _rep_coupon
+        bps_i = float(sc.get("coupon_bps", 0.0))
+        tr_alt = [_rep_coupon(t, coupon=float(pcs[t.name])) if t.name in pcs else t
+                  for t in tranches]
+        sc_alt = {k: v for k, v in sc.items() if k != "coupon_bps"}
+        alt_rows, alt_res, alt_met = run_scenario(
+            pool, tr_alt, case.get("structure", {}), sc_alt,
+            vintage_from_dict(case.get("vintage")),
+            TriggerTerms.from_dict(case.get("triggers")), stop_revolving=False)
+        rows_cmp = []
+        for t, m0, m1 in zip(tranches, metrics, alt_met):
+            if t.name not in pcs:
+                continue
+            face = t.share * pool.balance
+            rows_cmp.append([t.name, "{:.2f}%".format((t.coupon + bps_i) * 100),
+                             "{:.2f}%".format(float(pcs[t.name]) * 100),
+                             "{:,.2f}".format(wan(face * (1 - m0["本金损失率"]))),
+                             "{:,.2f}".format(wan(face * (1 - m1["本金损失率"])))])
+        L.append("\n### 支付端对照：压力票面的两种基准\n")
+        L.append(bm.get("pressure_coupon_note", "") + "\n")
+        L.append(md_table(["档位", "本模型压力票面（实际发行+50bp）",
+                           "评级机构压力票面（预期发行+50bp）",
+                           "本模型实付本金（万元）", "替换后实付本金（万元）"], rows_cmp))
+        L.append("\n> 结论：**不能把剩余偏差整体归于资产模型。** 上表只改支付端的压力票面、"
+                 "其余参数与情景设定完全不动，各档实付本金已经发生变化；此外模型与评级机构"
+                 "还可能在触发反馈的执行顺序（是否把加速清偿反馈进现金流）、回收时序、"
+                 "月度分配近似上存在差异。公开资料不足以把这些来源分离，因此本节只做"
+                 "同口径下的对照，不判定差异由哪一端造成。\n")
+    disc_nl = disc_netloss or 0.0
+    if disc_nl > 0:
+        trunc_nl = summaries[-1]["净损失率"] * pool.balance / 1e4
+        L.append("\n> **同一披露值在两种口径下的偏差不同，引用时必须写明条件。** 本节"
+                 "（流入端对表）按**不截断循环期**计算，净损失偏差 {:+.1f}%；第二节情景表"
+                 "按**执行触发截断**计算，净损失 {:,.2f} 万元，对同一披露值 {:,.2f} 万元的"
+                 "偏差为 {:+.1f}%。两组数字都成立，但不能混用。\n".format(
+                     (netloss - disc_nl) / disc_nl * 100, trunc_nl, disc_nl,
+                     (trunc_nl - disc_nl) / disc_nl * 100))
     return L
 
 
@@ -700,11 +748,25 @@ def build_report(case, pool, tranches, results, summaries, min_sub, counterfactu
                  "没有逐月数据点，`tau` / `k` 无法从原件精确取得，把目测曲线当作披露参数"
                  "并不诚实。基准因此使用总量守恒的均匀时序，Weibull 仅作显式假设的"
                  "敏感性分析。\n")
-        L.append("> **一处已作废的旧理由**：此前写「叠加曲线使累计核销少计 44%」——那是"
-                 "旧引擎（年化核销率 + 单余额标量）时代的数字，在 cohort 引擎下从未复测。"
-                 "修复总量/时序分离后实测：启用 Weibull 与均匀摊铺的累计核销只差约 2.3 个"
-                 "百分点，且两者都精确守恒（偏差 0.000000%）。旧理由作废，保留仅为可追溯，"
-                 "见 `docs/loss-conservation.md` 第八节。\n")
+        # 最终版复测：同一模型、同一情景，只切换损失时序，看累计核销率差多少。
+        # 旧稿沿用「约 2.3 个百分点」的历史数字，与最终参数已经不一致，改为现算。
+        sens_rows = []
+        for s, p0 in zip(case["scenarios"], summaries):
+            rr = run_scenario(pool, tranches, structure, s, vc,
+                              TriggerTerms.from_dict(case.get("triggers")))
+            q = summarize_pool(rr[0], pool)
+            sens_rows.append([s["label"], pct(p0["累计核销率"]), pct(q["累计核销率"]),
+                              "{:+.4f}pp".format((q["累计核销率"] - p0["累计核销率"]) * 100)])
+        L.append("> **启用 Weibull 的实际差异（按最终模型复测）**：\n")
+        L.append(md_table(["情景", "均匀摊铺（基准）", "启用 Weibull", "差值"], sens_rows))
+        worst = max(sens_rows, key=lambda r: abs(float(r[3].replace("pp", ""))))
+        dmax = abs(float(worst[3].replace("pp", "")))
+        L.append("\n> 差异不是一个统一数字：本单最大差值 {:.4f} 个百分点（{}）。原因是"
+                 "损失前置后累计违约率更早越过触发阈值、循环期被截得更短、累计投放规模"
+                 "随之下降，因此差异大小取决于结构是否触发以及触发时点。单个队列的终身"
+                 "核销总量仍精确守恒（偏差 0.000000%），改变的是循环购买规模与触发时点。"
+                 "早期「约 2.3 个百分点」是旧参数下的测量值，仅作可追溯保留，不作为现行"
+                 "结论，见 `docs/loss-conservation.md` 第八节。\n".format(dmax, worst[0]))
         L.append("> **口径提醒**：评级报告的累计违约率是**单只静态池**口径，本模型算的是**循环购买池**"
                  "的累计核销率。循环期内本金被反复投放，同一笔钱可能多次暴露于违约，"
                  "故循环池的累计核销率相对初始余额可以高于单池累计违约率，两者不可直接比较。\n")
@@ -744,6 +806,23 @@ def build_report(case, pool, tranches, results, summaries, min_sub, counterfactu
         L.append(md_table(["情景", "触发时点", "条件代号", "条件", "类型", "触发依据"], ev_rows))
     else:
         L.append("三种情景均未触发任何条件。")
+    # 事件表按条件代号去重，只记录**首次**触发；欠息是持续发生的，末月的累计
+    # 未付利息会明显高于首次触发当月的金额，两者必须分开写清楚。
+    for s, r in zip(case["scenarios"], results):
+        res_i = r[1]
+        ev = next((e for e in res_i.trigger_events
+                   if e.code == "SENIOR_INTEREST_SHORTFALL"), None)
+        if ev is None:
+            continue
+        total_unpaid = sum(v for v in res_i.unpaid_interest.values() if v > 1.0)
+        if total_unpaid <= 0:
+            continue
+        final_m = max(rr["month"] for rr in r[0])
+        L.append("\n> **欠息的两层口径（{}）**：第 {} 月首次触发时{}；至模型末月（第 {} 月）"
+                 "累计未付利息 {} 万元。事件表按条件代号去重，只记录首次触发，"
+                 "不能据此认为整个存续期只欠这一个数。\n".format(
+                     s["label"], ev.month, ev.detail, final_m,
+                     "{:,.2f}".format(wan(total_unpaid))))
     if tr:
         L.append("\n> 判定参数：累计违约率阈值 首年 {}、满 {} 个月后 {}。"
                  "分子为违约贷款（逾期 90 日以上）在成为违约贷款时的未偿本金余额；"
@@ -878,7 +957,10 @@ def build_report(case, pool, tranches, results, summaries, min_sub, counterfactu
     L.append(md_table(["档位"] + [s["label"] for s in case["scenarios"]], rows))
 
     L.append("\n## 五、厚度与超额利差\n")
-    L.append(md_table(["档位", "厚度", "静态吸收的净损失区间", "基准损失", "压力损失", "极端损失"],
+    # 表头按实际情景数动态生成：够花只有基准 + AAAsf 两个情景，
+    # 写死三个表头会出现「6 个表头 5 个单元格」的坏表。
+    L.append(md_table(["档位", "厚度", "静态吸收的净损失区间"]
+                      + [s["label"] for s in case["scenarios"]],
                       thickness_analysis(tranches, scenario_metrics)))
     L.append("\n**超额利差**：资产端收益率 {} − 证券端加权票面 {} − 综合费率 {} ≈ **{}**（年化）。\n".format(
         pct(pool.annual_yield), pct(weighted_coupon), pct(pool.servicing_fee_rate, 3), pct(excess)))
@@ -891,8 +973,10 @@ def build_report(case, pool, tranches, results, summaries, min_sub, counterfactu
                        for i, t in enumerate(tranches[:-1]))
     sub_borne = sub_loss * sub.share
     L.append("极端情景净损失 {}，{}；各档本金损失率见第四节，其中次级本金损失 {}（约合资产池 {}），"
-             "优先档合计承担约 {}（按各档占资产池比例折算）。剩余部分由超额利差与期间收益吸收；"
-             "由于优先档已出现本金损失，不能把「净损失 − 次级承担」整体归为超额利差吸收。".format(
+             "优先档合计承担约 {}（按各档占资产池比例折算）。其余部分由存续期超额利差逐步吸收"
+             "（若交易含超额抵押，还包括期末可释放的超额抵押）；次级期间收益本身是资金流出，"
+             "不属于吸收损失的来源。由于优先档已出现本金损失，不能把「净损失 − 次级承担」"
+             "整体归为超额利差吸收。".format(
                  pct(sev_loss), pierce, pct(sub_loss), pct(sub_borne), pct(senior_borne)))
     if sub_yield_mode == "point":
         L.append("\n> **次级档收益按公开分配顺序报条件性模型点估计。** 本单的公开分配顺序"
@@ -921,7 +1005,8 @@ def build_report(case, pool, tranches, results, summaries, min_sub, counterfactu
                  "「先支付后端服务报酬，再由次级取得剩余收益」，即次级拿到的是扣完后端报酬之后的"
                  "余额；而后端报酬的计算方式由《收费文件》约定，该文件不公开。取后端报酬占期末剩余"
                  "的 0% 与 100% 两种极端，得到本单次级收益率的区间 **{} ~ {}**；"
-                 "真实值落在区间内某处，位置由那份不公开的收费文件决定。两者都不是市场报价。\n".format(
+                 "在其他模型假设不变的前提下，区间内的取值由那份不公开的收费文件决定，"
+                 "因此这只是**条件区间**，两者都不是市场报价，也不构成对真实次级收益的估计。\n".format(
                      pct(sub_yield_low), pct(sub_yield_high)))
 
     L.append("\n## 六、厚度反解 vs 披露结构\n")
@@ -959,8 +1044,10 @@ def build_report(case, pool, tranches, results, summaries, min_sub, counterfactu
              "情景下优先A 足额偿付、优先B/C 本金不能全部偿付，图表21 显示够花 AAAsf 情景下"
              "优先A/B 均足额偿付，这与各档目标评级相符，不构成评级设计失败。"
              "因此反解下限与市场实际厚度之间的差距是**自定义结构目标下的条件对照**，"
-             "不能直接解释为真实产品的信用支持不足。反解值本身已代回完整压力情景做反向验证"
-             "（见 `tests/test_smoke.py`）。\n")
+             "不能直接解释为真实产品的信用支持不足。反解值本身已代回完整压力情景做反向验证："
+             "报告值 {} 代回后各优先档未偿本金为 0 元，而把展示值调低 0.01 个百分点"
+             "即重新出现未偿本金，因此对外报出的是「代回就安全」的向上取整值，"
+             "不是四舍五入后的近似（见 `tests/test_smoke.py`）。\n".format(min_sub_txt))
 
     L.append("\n## 七、触发机制\n")
     pm = case["structure"].get("pay_mode")
@@ -1099,8 +1186,9 @@ def build_report(case, pool, tranches, results, summaries, min_sub, counterfactu
     L.append("10. 联合资信方法 p.7 还有一条**未建模**的兜底条款：「对最大核销率设定了一个最低值，"
              "当基准情景核销率乘上相应乘数后小于该最低值时，要以该最低值作为最大核销率」。"
              "该方法表未披露最低值本身；两单项目评级报告已经直接披露最终压力核销率 17.27% 和"
-             "29.10%，因此本模型直接使用项目披露值，不再通过评级方法表反推最低值。对于未披露"
-             "最终压力参数的新案例，该最低值无法由公开资料实现，明确标记为 GAP。")
+             "29.10%，因此本模型直接使用项目披露值，不再通过评级方法表反推最低值。"
+             + ((case.get("rating_benchmark") or {}).get("co_rounding_note") or "")
+             + "对于未披露最终压力参数的新案例，该最低值无法由公开资料实现，明确标记为 GAP。")
     L.append("11. **「二之二」对表那一栏统一在「不截断循环期」口径下进行**，以便与披露值可比；"
              "第二节情景表与第七节则保留触发反馈（加速清偿→停止持续购买）。两单与披露持续购买"
              "支出的接近方向并不一致：鼎柚更接近未截断模型，够花更接近截断模型。公开文件未披露"

@@ -134,6 +134,13 @@ d = min(loss_target × w[age],  loss_target − loss_rec)    # 核销：各自�
 
 ## 六、对表的连锁影响（有改善，也有反转）
 
+> ⚠️ **本节是历史实验记录，不是最终口径。** 表格里的数字（够花 +46.3% / +23.2%、
+> 优先B 实付 1,466.06 万元、受损 36%、0.45x / 0.66x 等）分别属于**不同阶段**：
+> 有的是第 4 周 cohort 修复后的状态，有的是第 9 周 V4 购买口径重算的结果，
+> 混在同一节里会让人误读为同一时点的结论。**引用最终结果请用
+> `README.md` 第四条与 `docs/gap-analysis.md` 第三节 G7/G12**：
+> 反解 15.75% / 22.56%、实际厚度 9.3% / 20.5%、压力覆盖 0.40x / 0.62x。
+
 > **口径说明**：本节「修复前」指**第 4 周 cohort 引擎的状态**（即 P0-1 的直接对照基线），
 > 不是第 1 周原文里的数字。第 1 周原文的数字更低（极端净损失 11.39% / 14.83%），
 > 因为那时还没有 cohort 引擎、循环买入的资产不产生现金流。三组数并列见下表最后一小节。
@@ -224,7 +231,9 @@ d = min(loss_target × w[age],  loss_target − loss_rec)    # 核销：各自�
 ## 八、其它连带更正
 
 - `cases/*.json` 的 `vintage.disabled_reason` 引用「少计 44%」是旧引擎数字，
-  在 cohort 引擎下从未复测（实测启用 Weibull 与均匀摊铺的差异只有 2.3pp），
+  在 cohort 引擎下从未复测（11-03 实测为 2.3pp，那是当时参数下的值；最终模型逐情景
+  复测为鼎柚基准 −0.0011pp、A+sf −2.5020pp、AAAsf −2.1322pp，够花基准 +0.0031pp、
+  AAAsf +0.0017pp，见两份正式报告第一节与 `docs/gap-analysis.md` G11），
   已改为「公开报告只给图形、无逐月数据点，主基准用均匀时序，Weibull 仅作敏感性」。
 - `README.md`、`docs/inflow-calibration.md`、`docs/recovery-timing.md`、
   `docs/gap-analysis.md`、`docs/vintage-curve.md`、`docs/trigger-engine.md`

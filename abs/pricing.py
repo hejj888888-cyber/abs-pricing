@@ -14,7 +14,13 @@ def _npv(rate, cashflows):
 
 
 def irr(monthly_cfs, notional):
-    """月度现金流（含期初 -notional）的内部收益率，二分法求解。"""
+    """月度现金流（含期初 -notional）的内部收益率，二分法求解。
+
+    求解区间固定为 [-95%, 300%]。区间内无符号变化时返回 None，含义是
+    **「在当前求解区间内未找到有效 IRR」**，不等于数学上不存在 IRR：本金
+    几乎全损的解会非常接近 −100%，落在区间之外。调用方据此展示「区间内
+    无有效 IRR」，并用本金损失率与未付利息判断是否受损。
+    """
     flows = [(0.0, -notional)]
     for i, cf in enumerate(monthly_cfs):
         if cf:

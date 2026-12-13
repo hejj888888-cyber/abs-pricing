@@ -95,23 +95,24 @@
 | **违约事件**（eod） | 全部证券本息立即到期应付，信托提前终止清算 | 不改变循环期 |
 | **需经宣布**（declare） | 受托人宣布后方生效 | 默认不注入 |
 
-第一版实现把所有自动生效条件都归为一类，结果「优先A本金未按期足额分配」也去截断循环期——把已经进入摊还期的交易「再加速一次」，逻辑上不成立。现在按`CONDITION_KINDS`分类，只有 `accel` 类会触发 `accel_month`：
+第一版实现把所有自动生效条件都归为一类，连**违约事件**（优先档利息未足额偿付）也拿去截断循环期——违约事件的后果是证券本息立即到期应付，不会让交易「再加速一次」，逻辑上不成立。现在按 `CONDITION_KINDS` 分类，只有 `accel` 类会触发 `accel_month`：
 
 ```python
 if accel_month == 0 and any(e.kind == "accel" for e in new_events):
     accel_month = row["month"]        # eod 类不进入这个分支
 ```
 
-分类映射（`abs/trigger.py`）：
+分类映射（`abs/trigger.py`，与代码逐条一致；「优先档本金未按期足额分配」按两单条款原文属**加速清偿事件**，只有利息未足额偿付才是违约事件）：
 
 ```python
 CONDITION_KINDS = {
     "CDR": "accel",
+    "SENIOR_PRINCIPAL_OVERDUE": "accel",       # 鼎柚 (129)(f)：加速清偿事件
     "SERVICER_DEFAULT": "accel",
     "SERVICER_FAILURE": "accel",
+    "SERVICER_REPLACEMENT_FAILED": "accel",
     "SPONSOR_INSOLVENCY": "accel",
-    "SENIOR_INTEREST_SHORTFALL": "eod",
-    "SENIOR_PRINCIPAL_OVERDUE": "eod",
+    "SENIOR_INTEREST_SHORTFALL": "eod",        # 支付日后 5 个工作日未付 → 违约事件
     "DOC_TERMINATION": "declare",
 }
 ```
@@ -148,6 +149,8 @@ evaluate_month(4, 0.03, {}, [], terms(default_uplift=1.0), set())   # → []
 
 > ⚠️ **2026-12-13 P0 修复**：早期版本第二遍重跑用 `pre_fired` 抑制事件重复记录，却没有把第一遍确认的触发时点传给瀑布执行状态，`accel_month` 全程为 0，导致后果②从未生效——触发后仍在向次级支付期间收益（鼎柚 A+sf 382.72 万、AAAsf 361.40 万、够花 AAAsf 1,017.30 万）。现已在 `run_waterfall` 增加 `accel_from_month`，第二遍显式传入触发月，次月起按加速后规则分配；新增真实案例回归测试 `tests/test_smoke.py::test_accel_stops_sub_income_in_real_cases` 钉死该性质。修复后极端情景优先C本金损失由 67.24% 降至 64.87%、够花优先B由 33.51% 降至 25.17%，反解下限随之更新为 15.75% / 22.56%。
 
+> ⚠️ **2026-12-13 事件记录修复**：同一轮还发现第二遍的事件屏蔽范围过大。原先把第一遍出现的**全部** `accel` 代号塞进 `pre_fired`，而第一遍是「未截断循环期」的反事实轨迹，会多出触发月之后才成立的事件（鼎柚优先C 第 14 月本金逾期）。这些事件既被 `first_keep`（只留 `month <= m`）排除，又被 `pre_fired` 在第二遍屏蔽，两遍都不记录，事件表就漏了一条模型自己判定成立的事件。现改为只屏蔽触发月以内的条件（`pre_fired={e.code for e in auto if e.month <= m}`）；修复后鼎柚 A+sf 与 AAAsf 两个情景都补出「第 14 月 SENIOR_PRINCIPAL_OVERDUE，优先C 未偿本金 2,968.25 / 10,202.19 万元」，够花无此条款、事件数不变，各档损失率与反解结果均不受影响。回归测试 `test_second_pass_records_overdue_after_trigger` 钉死该性质。
+
 实现是两遍跑：
 
 ```
@@ -155,7 +158,7 @@ evaluate_month(4, 0.03, {}, [], terms(default_uplift=1.0), set())   # → []
 第二遍  循环期截断到 m−1 个月 → 重跑现金流 → 代入第一遍的事件
 ```
 
-两遍之间的顺序不能颠倒。第一版做过 6 次迭代（触发一次砍一次，直到不再触发），结果是报告里写的触发月份变成了**第 11 月**——因为截断循环期后资产池变小、损失累积变慢，阈值到第 11 月才再次突破。但加速清偿**已经发生过**，不能被后来的重跑改判。现在固定为一次截断，`pre_fired={CDR}` 防止同一条件重复记录。
+两遍之间的顺序不能颠倒。第一版做过 6 次迭代（触发一次砍一次，直到不再触发），结果是报告里写的触发月份变成了**第 11 月**——因为截断循环期后资产池变小、损失累积变慢，阈值到第 11 月才再次突破。但加速清偿**已经发生过**，不能被后来的重跑改判。现在固定为一次截断，`pre_fired` 只放触发月以内的条件代号，防止同一条件重复记录、又不掩盖触发后新成立的事件。
 
 ### 顺带修掉的一个实质性 bug
 

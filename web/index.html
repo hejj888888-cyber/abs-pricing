@@ -56,7 +56,7 @@ code{background:var(--accent-soft);padding:1px 4px;border-radius:3px;font-size:1
 <body>
 <div class="wrap">
   <h1>ABS 分层定价器</h1>
-  <p class="lead">填资产池参数 → 按所选预设的情景数跑现金流 → 反解最小次级厚度 → 看覆盖倍数。计算逻辑直接调用仓库里的 <code>abs/</code> 引擎，与 100 项测试跑的是同一套代码。</p>
+  <p class="lead">填资产池参数 → 按所选预设的情景数跑现金流 → 反解最小次级厚度 → 看覆盖倍数。计算逻辑直接调用仓库里的 <code>abs/</code> 引擎，与 101 项测试跑的是同一套代码。</p>
 
   <div class="card">
     <h2>1 · 选案例或填参数</h2>
@@ -115,7 +115,7 @@ code{background:var(--accent-soft);padding:1px 4px;border-radius:3px;font-size:1
     <div class="card">
       <h2>5 · 压力情景各档指标 <span class="muted" id="lastScen"></span></h2>
       <table id="trTable"><thead><tr><th>档位</th><th>占比</th><th>票面</th><th>实现收益率</th><th>本金损失率</th><th>未付利息(万元)</th><th>WAL(年)</th></tr></thead><tbody></tbody></table>
-      <p class="muted">票面：基准为发行结果实际值，压力情景按评级披露另加 50bp；次级无固定票面显示「不适用」。受损判定按<strong>本金损失率与未付利息</strong>，不依赖实现收益率（次级本金 100% 损失时 IRR 无解）。本金损失率与欠息同时列出。</p>
+      <p class="muted">票面：基准为发行结果实际值，压力情景按评级披露另加 50bp；次级无固定票面显示「不适用」。受损判定按<strong>本金损失率与未付利息</strong>，不依赖实现收益率（本金全损时 IRR 可能落在求解区间之外）。本金损失率与欠息同时列出。</p>
     </div>
   </div>
 
@@ -239,7 +239,7 @@ function render(o){
       '这不是计算错误：压力损失过大或分层结构已无可行解，请放宽参数或检查分层占比。';
   }else if(o.gap_pp>=0){
     $('#verdict').innerHTML='反解下限 '+o.min_sub_txt+' 低于实际厚度 '+pct(o.sub_share,1)+
-      '（差 +'+o.gap_pp.toFixed(1)+'pp）：市场厚度比「不违约下限」更保守，多出的部分用于抵御模型误差与参数漂移。';
+      '（差 +'+o.gap_pp.toFixed(1)+'pp）：在当前输入条件下，实际厚度高于本模型的反解下限，多出的部分可视为抵御模型误差与参数漂移的缓冲。';
   }else{
     $('#verdict').innerHTML='<b>反解下限 '+o.min_sub_txt+' 高于实际厚度 '+pct(o.sub_share,1)+
       '（差 '+o.gap_pp.toFixed(1)+'pp）：实际厚度低于不违约下限，结构不足以只靠次级厚度覆盖极端损失，'+
@@ -259,7 +259,7 @@ function render(o){
   last.tranches.forEach(t=>{
     const tr=document.createElement('tr');
     const irrCell = t.realized==null
-      ? '<span class="muted" title="现金流无法求解内部收益率（本金全部损失或现金流全为负），不是计算错误">无解（IRR 不适用）</span>'
+      ? '<span class="muted" title="当前求解区间内未找到有效 IRR（本金是否受损以本金损失率与未付利息判断），不是计算错误">区间内无有效 IRR</span>'
       : '<span class="'+(t.impaired?'bad':'')+'">'+pct(t.realized)+'</span>';
     tr.innerHTML='<td>'+t.name+(t.impaired?' <span class="bad">· 受损</span>':'')+'</td><td>'+pct(t.share,1)+
       '</td><td>'+(t.coupon==null?'—':pct(t.coupon))+

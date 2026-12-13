@@ -264,16 +264,57 @@ class TestStructure(unittest.TestCase):
             st = c.get("structure", {})
             v = vintage_from_dict(c.get("vintage"))
             tm = TriggerTerms.from_dict(c.get("triggers"))
+            triggered = 0
             for sc in c["scenarios"]:
                 rows, res, _ = run_scenario(p, tr, st, sc, v, tm)
                 m = res.accel_month
                 if not m:
                     continue   # 基准情景未触发，次级期间收益正常支付
+                triggered += 1
                 after = [x for i, x in enumerate(res.sub_income)
                          if rows[i]["month"] > m and x > 1e-9]
                 self.assertEqual(after, [],
                                  "{} {} 第{}月加速后仍支付次级期间收益".format(
                                      fname, sc["id"], m))
+            # 防「全部情景都没触发 → 循环体空转 → 测试假通过」
+            self.assertGreater(triggered, 0, fname + " 压力情景应至少触发一次加速清偿")
+
+    def test_second_pass_records_overdue_after_trigger(self):
+        """第二遍重跑不得屏蔽触发月之后才出现的加速清偿事件（2026-12-13 终检 P0）。
+
+        第一遍是未截断循环期的反事实轨迹，优先C 到第 14 月才出现本金逾期。
+        早期版本把第一遍全部 accel 事件代号塞进 pre_fired，而这个事件又因
+        `e.month <= m` 不被 first_keep 保留：两遍都不记录，事件表就漏了一条
+        模型自己确实判定成立的加速清偿事件。
+        """
+        import json
+        from abs.trigger import TriggerTerms
+        from abs.vintage import from_dict as vintage_from_dict
+        from scripts.run_case import run_scenario
+
+        cases_dir = os.path.join(os.path.dirname(os.path.dirname(
+            os.path.abspath(__file__))), "cases")
+        expect = {"dingyou_2025_3.json": 2, "gouhua_2025_2.json": 0}
+        for fname, n_expected in expect.items():
+            with open(os.path.join(cases_dir, fname), encoding="utf-8") as f:
+                c = json.load(f)
+            p = Pool.from_dict(c["pool"])
+            tr = [Tranche.from_dict(t) for t in c["tranches"]]
+            st = c.get("structure", {})
+            v = vintage_from_dict(c.get("vintage"))
+            tm = TriggerTerms.from_dict(c.get("triggers"))
+            found = 0
+            for sc in c["scenarios"]:
+                rows, res, _ = run_scenario(p, tr, st, sc, v, tm)
+                final_month = max(r["month"] for r in rows)
+                for e in res.trigger_events:
+                    self.assertLessEqual(e.month, final_month,
+                                         "{} 事件月超出最终存续期".format(fname))
+                found += sum(1 for e in res.trigger_events
+                             if e.code == "SENIOR_PRINCIPAL_OVERDUE")
+            self.assertEqual(found, n_expected,
+                             "{} 触发后本金逾期事件记录数不符（应为 {}）".format(
+                                 fname, n_expected))
 
     def test_more_subordination_never_hurts(self):
         pool = sample_pool(charge_off_rate=0.12, recovery_rate=0.05)

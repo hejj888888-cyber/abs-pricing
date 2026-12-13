@@ -1,7 +1,7 @@
 """Web 版 ABS 定价计算核心：复用既有 abs/ 引擎与 run_case 的情景逻辑。
 
 这里不重写任何算法——所有现金流、瀑布、触发、守恒校验都调用仓库里那套
-已被 100 项测试钉死的实现。Web 层只做三件事：
+已被 101 项测试钉死的实现。Web 层只做三件事：
     1. 把前端 JSON 参数还原成 Pool / Tranche / TriggerTerms
     2. 调 run_scenario 跑三情景 + min_subordination 反解厚度
     3. 把结果压成前端能画的紧凑 JSON
