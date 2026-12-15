@@ -20,12 +20,18 @@ def main():
     n = len(rows)
     ids = [r["event_id"] for r in rows]
     years = [int((r["ann_date"] or "0000")[:4]) for r in rows]
+    # 描述性金额统计限定人民币：原始金额按各交易原币记录，混合币种没有可比性。
+    # 回归样本同样限定人民币（见 regress.py），这里与看板展示保持一致。
     vals = []
     for r in rows:
+        if r.get("currency") != "人民币":
+            continue
         try:
-            vals.append(float(r["deal_value_wan"]))
-        except ValueError:
-            pass
+            v = float(r["deal_value_wan"])
+        except (ValueError, TypeError):
+            continue
+        if v > 0:
+            vals.append(v)
 
     def rate(col):
         return sum(1 for r in rows if r.get(col)) / n * 100 if n else 0
@@ -45,9 +51,11 @@ def main():
         "| 重复记录 | {:,} |".format(n - len(set(ids))),
         "| 日期范围 | {} — {} |".format(min(r["ann_date"] for r in rows),
                                         max(r["ann_date"] for r in rows)),
-        "| 交易金额 > 0 | {:,} |".format(len(vals)),
-        "| 交易金额中位数（万元） | {:,.2f} |".format(sorted(vals)[len(vals) // 2]),
-        "| 交易金额最大（万元） | {:,.2f} |".format(max(vals)),
+        "| 人民币记录且金额 > 0 | {:,} |".format(len(vals)),
+        "| 人民币交易金额中位数（万元） | {:,.2f} |".format(sorted(vals)[len(vals) // 2]),
+        "",
+        "> 原始金额按交易原币记录，非人民币记录不参与金额统计。个别人民币记录存在金额单位异常，"
+        "因此不展示最大值；回归样本另按股权比例缺失进一步剔除。",
         "",
         "## 二、字段完整率",
         "",

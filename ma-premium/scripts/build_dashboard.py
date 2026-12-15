@@ -91,7 +91,12 @@ def build():
     events = load_events()
     reg = load_reg()
     meta = load_meta()
-    valid = [e for e in events if e[5] is not None and e[5] > 0]
+    # 描述性金额统计必须限定人民币。原始金额字段按各交易原币计价，
+    # 直接把美元/越南盾等与人民币混在一起取中位数和最大值没有经济含义。
+    # 回归样本本来就已经限定人民币（见 regress.py / count_reg_sample），
+    # 这里只把同一口径用在看板的展示层。
+    valid = [e for e in events
+             if e[10] == "人民币" and e[5] is not None and e[5] > 0]
     years = Counter(e[1][:4] for e in events)
     prog = Counter(e[7] for e in events)
     vals = sorted(e[5] for e in valid)
@@ -109,8 +114,8 @@ def build():
             "regN": reg_n,
             "r2": meta.get("r2"),
             "adjR2": meta.get("adj_r2"),
+            "cnyN": len(vals),
             "median": q(0.5),
-            "pmax": vals[-1] if vals else 0,
         },
         "yearCounts": sorted(years.items()),
         "progCounts": prog.most_common(10),
@@ -192,6 +197,9 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     <b>方法声明：</b>本次使用的公开接口<b>没有能够批量统一使用的结构化净资产字段</b>，因此<b>无法计算学术口径的并购溢价率</b>
     <code>(交易价−净资产)/净资产</code>。本项目不编造数据，把这一不可得作为核心 GAP
     量化（见下方 GAP 对照），回归因变量改用 <code>log(交易金额)</code>，明确称为<b>交易规模</b>而非"溢价代理"。
+    <br><b>金额口径：</b>原始金额按交易<b>原币</b>记录，明细表逐条显示币种；金额中位数只统计
+    <b>人民币记录</b>，不同币种不可直接比较。已发现个别人民币记录存在金额单位异常，
+    因此不再展示未经逐笔核验的最大值。最终回归样本限定人民币且剔除股权比例缺失。
   </div>
 
   <div class="cards" id="cards"></div>
@@ -219,8 +227,8 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     <div class="cnt" id="cnt"></div>
     <div class="scroll">
       <table id="tbl">
-        <thead><tr><th>公告日</th><th>收购方</th><th>标的</th><th class="num">交易额(万元)</th>
-          <th class="num">股权%</th><th>板块</th><th>进度</th><th>来源</th></tr></thead>
+        <thead><tr><th>公告日</th><th>收购方</th><th>标的</th><th class="num">原始金额</th>
+          <th>币种</th><th class="num">股权%</th><th>板块</th><th>进度</th><th>来源</th></tr></thead>
         <tbody></tbody>
       </table>
     </div>
@@ -281,8 +289,8 @@ const esc = s => String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&l
     ['事件总数',fmt(s.total),'条股权并购'],
     ['唯一事件ID',fmt(s.unique),'去重后'],
     ['年份范围',s.year_min+'–'+s.year_max,'首次公告日'],
-    ['金额中位数',fmt(s.median),'万元'],
-    ['金额最大值',fmt(s.pmax),'万元'],
+    ['人民币记录',fmt(s.cnyN),'金额>0，原币为人民币'],
+    ['金额中位数',fmt(s.median),'万元 · 仅人民币'],
     ['回归样本',fmt(s.regN),'同 regress.py 口径'],
     ['R²',s.r2==null?'—':Number(s.r2).toFixed(4),'当前回归设定'],
   ];
@@ -325,6 +333,7 @@ function render(){
       <td title="${esc(e[3])}">${esc(e[3]).slice(0,18)}</td>
       <td title="${esc(e[4])}">${esc(e[4]).slice(0,20)}</td>
       <td class="num">${fmt(e[5])}</td>
+      <td>${esc(e[10]||'—')}</td>
       <td class="num">${esc(e[6])}</td>
       <td>${esc(e[8])}</td>
       <td><span class="tag ${pt}">${esc(e[7]||'—')}</span></td>

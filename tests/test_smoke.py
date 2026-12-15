@@ -282,10 +282,11 @@ class TestStructure(unittest.TestCase):
     def test_second_pass_records_overdue_after_trigger(self):
         """第二遍重跑不得屏蔽触发月之后才出现的加速清偿事件（2026-12-13 终检 P0）。
 
-        第一遍是未截断循环期的反事实轨迹，优先C 到第 14 月才出现本金逾期。
-        早期版本把第一遍全部 accel 事件代号塞进 pre_fired，而这个事件又因
-        `e.month <= m` 不被 first_keep 保留：两遍都不记录，事件表就漏了一条
-        模型自己确实判定成立的加速清偿事件。
+        第一遍是未截断循环期的反事实轨迹：优先A 在第 12 月出现本金逾期；
+        第二遍截断后才是优先C 在第 14 月出现本金逾期。两个事件共用
+        SENIOR_PRINCIPAL_OVERDUE 代号，早期版本把第一遍全部 accel 代号塞进
+        pre_fired，而第一遍较早的事件又因 `e.month <= m` 不被 first_keep
+        保留：两遍都不记录最终轨迹真正成立的那一条。
         """
         import json
         from abs.trigger import TriggerTerms

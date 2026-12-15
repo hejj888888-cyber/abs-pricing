@@ -128,7 +128,7 @@ def compute(payload):
                 {"name": m["档位"], "share": round(m["占比"], 6),
                  "coupon": round(m["票面利率"], 6) if m.get("票面利率") is not None else None,
                  # 受损判定优先看本金损失率与欠息金额，不能只看实现收益率：
-                 # 次级本金 100% 损失时 IRR 无解（None），旧逻辑会把它误判成「未受损」并显示横线。
+                 # 次级本金 100% 损失时 IRR 可能落在求解区间之外（None），旧逻辑会把它误判成「未受损」并显示横线。
                  "realized": round(m["实现收益率"], 6) if m.get("实现收益率") is not None else None,
                  "loss_rate": round(m.get("本金损失率", 0.0), 6),
                  "unpaid_interest_wan": round(m.get("未付利息(万元)", 0.0), 2),
